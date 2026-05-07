@@ -103,7 +103,10 @@ export class ResponClient {
           if (/(login|ログイン|unauthorized|認証|relogin)/i.test(text) || page.url().includes("login")) {
             return { status: "reauth_required", reason: "attendance code input was not found on login page" };
           }
-          return { status: "unexpected_page", reason: "attendance code input was not found" };
+          return {
+            status: "unexpected_page",
+            reason: withPageExcerpt("attendance code input was not found", text)
+          };
         }
 
         await codeInput.fill(input.attendCode);
@@ -145,7 +148,10 @@ export class ResponClient {
           return { status: "reauth_required", reason: lateBarrier };
         }
 
-        return { status: "unexpected_page", reason: "completion message was not detected" };
+        return {
+          status: "unexpected_page",
+          reason: withPageExcerpt("completion message was not detected", text)
+        };
       } catch (error) {
         return {
           status: "failed",
@@ -183,6 +189,20 @@ export class ResponClient {
       reason: typeof json.reason === "string" ? json.reason : undefined
     };
   }
+}
+
+function withPageExcerpt(reason: string, text: string): string {
+  const excerpt = sanitizePageText(text);
+  return excerpt ? `${reason}\n画面メッセージ:\n${excerpt}` : reason;
+}
+
+function sanitizePageText(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 500);
 }
 
 async function withBrowser<T>(callback: (browser: Browser) => Promise<T>): Promise<T> {
