@@ -3,8 +3,8 @@ import { loadConfig } from "./config.js";
 
 const baseEnv = {
   DISCORD_TOKEN: "token",
-  DISCORD_CLIENT_ID: "client",
-  DISCORD_GUILD_ID: "guild",
+  DISCORD_CLIENT_ID: "1501740534551810209",
+  DISCORD_GUILD_ID: "123456789012345678",
   RESPON_BASE_URL: "https://atmnb.tsukuba.ac.jp/",
   RESPON_SYSTEM_ID: "tsukuba",
   ENCRYPTION_KEY: "secret",
@@ -26,5 +26,14 @@ describe("loadConfig", () => {
     });
     expect(config.responAttendPath).toBe("/custom/attend");
     expect(config.responAttendUrl).toBe("https://atmnb.tsukuba.ac.jp/custom/attend");
+  });
+
+  it("rejects non-snowflake Discord IDs", () => {
+    expect(() =>
+      loadConfig({
+        ...baseEnv,
+        DISCORD_GUILD_ID: "EiXwLKGknl7ukBe9Wwatx3e-OSBWI4ys"
+      })
+    ).toThrow(/DISCORD_GUILD_ID must be a Discord snowflake ID/);
   });
 });

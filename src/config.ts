@@ -3,8 +3,8 @@ import { z } from "zod";
 
 const envSchema = z.object({
   DISCORD_TOKEN: z.string().min(1),
-  DISCORD_CLIENT_ID: z.string().min(1),
-  DISCORD_GUILD_ID: z.string().min(1),
+  DISCORD_CLIENT_ID: z.string().regex(/^\d{17,20}$/, "DISCORD_CLIENT_ID must be a Discord snowflake ID"),
+  DISCORD_GUILD_ID: z.string().regex(/^\d{17,20}$/, "DISCORD_GUILD_ID must be a Discord snowflake ID"),
   RESPON_BASE_URL: z.string().url(),
   RESPON_SYSTEM_ID: z.string().min(1),
   RESPON_ATTEND_PATH: z.string().optional(),
