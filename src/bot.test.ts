@@ -93,14 +93,13 @@ describe("handleMessage", () => {
     expect(submitAttendCode).not.toHaveBeenCalled();
   });
 
-  it("sends unexpected-page details to the affected user by DM", async () => {
+  it("posts unexpected-page details to the configured channel with a user mention", async () => {
     const session: StoredSession = { cookies: [], displayName: null };
     const submitAttendCode = vi.fn().mockResolvedValue({
       status: "unexpected_page",
       reason: "completion message was not detected"
     });
     const channelSend = vi.fn();
-    const userSend = vi.fn();
     const deps = {
       config,
       db: {
@@ -129,9 +128,6 @@ describe("handleMessage", () => {
         client: {
           channels: {
             fetch: vi.fn().mockResolvedValue({ send: channelSend })
-          },
-          users: {
-            fetch: vi.fn().mockResolvedValue({ send: userSend })
           }
         }
       } as never,
@@ -139,8 +135,9 @@ describe("handleMessage", () => {
     );
 
     expect(channelSend).toHaveBeenCalledWith(expect.stringContaining("想定外の画面: 1"));
-    expect(userSend).toHaveBeenCalledWith(
+    expect(channelSend).toHaveBeenCalledWith(
       [
+        "<@user-1>",
         "respon 提出で想定外の画面になりました。",
         "受付番号: 000000000",
         "理由: completion message was not detected",

@@ -120,7 +120,7 @@ export async function handleMessage(message: Message, deps: BotDeps): Promise<vo
   });
 
   await sendToConfiguredChannel(message, settings.outputChannelId, summarizeResults(results));
-  await notifyUnexpectedResults(message, attendCode, results);
+  await notifyUnexpectedResults(message, settings.outputChannelId, attendCode, results);
 }
 
 export function summarizeResults(results: SubmitResult[]): string[] {
@@ -215,13 +215,23 @@ async function resolveSendableChannel(
 
 async function notifyUnexpectedResults(
   message: Message,
+  channelId: string,
   attendCode: string,
   results: SubmitResult[]
 ): Promise<void> {
   const unexpectedResults = results.filter((result) => result.status === "unexpected_page");
+  const channel = await resolveSendableChannel(message, channelId);
+  if (!channel) {
+    console.error("configured output channel is not sendable for unexpected-page details", {
+      channelId
+    });
+    return;
+  }
+
   for (const result of unexpectedResults) {
     const reason = result.reason ?? "詳細な理由は取得できませんでした。";
     const content = [
+      `<@${result.discordUserId}>`,
       "respon 提出で想定外の画面になりました。",
       `受付番号: ${attendCode}`,
       `理由: ${reason}`,
@@ -229,10 +239,9 @@ async function notifyUnexpectedResults(
     ].join("\n");
 
     try {
-      const user = await message.client.users.fetch(result.discordUserId);
-      await user.send(content);
+      await channel.send(content);
     } catch (error) {
-      console.error("failed to send unexpected-page DM", {
+      console.error("failed to send unexpected-page details", {
         discordUserId: result.discordUserId,
         error: redactError(error)
       });
