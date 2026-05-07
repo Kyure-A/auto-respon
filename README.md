@@ -5,10 +5,15 @@ Discord に投稿された 9 桁の respon 受付番号を、登録済みユー�
 ## Setup
 
 ```sh
+nix develop
 npm install
 npm run build
 cp .env.example .env
 ```
+
+`nix develop` provides Node.js, npm, OpenSSL, and Chromium for Playwright.
+Because Playwright browsers are provided by Nix, do not run
+`npx playwright install chromium` in this repository.
 
 `.env` の例:
 
