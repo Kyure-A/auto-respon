@@ -38,6 +38,12 @@ export class ResponClient {
         if (loginResult) {
           return { status: "reauth_required", reason: loginResult };
         }
+        if (await isLoginPage(page)) {
+          return {
+            status: "reauth_required",
+            reason: withPageExcerpt("login page was still shown before attendance-code input", await pageText(page))
+          };
+        }
 
         const blocked = await detectManualBarrier(page);
         if (blocked) {
@@ -125,9 +131,14 @@ async function loginIfNeeded(
   credential: StoredCredential,
   attendUrl: string
 ): Promise<string | null> {
+  await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
   const passwordInput = page.locator("input[type='password']").first();
-  if (!(await passwordInput.isVisible({ timeout: 2000 }).catch(() => false))) {
+  const passwordVisible = await passwordInput.isVisible({ timeout: 5000 }).catch(() => false);
+  if (!passwordVisible && !(await isLoginPage(page))) {
     return null;
+  }
+  if (!passwordVisible) {
+    return withPageExcerpt("login page was shown but password input was not found", await pageText(page));
   }
 
   const userInput = await firstVisibleLocator(page, [
@@ -173,11 +184,20 @@ async function loginIfNeeded(
   }
 
   await page.goto(attendUrl, { waitUntil: "domcontentloaded" });
-  if (await page.locator("input[type='password']").first().isVisible({ timeout: 1000 }).catch(() => false)) {
+  if (await isLoginPage(page)) {
     return withPageExcerpt("login was required again after returning to respon", await pageText(page));
   }
 
   return null;
+}
+
+async function isLoginPage(page: import("playwright").Page): Promise<boolean> {
+  if (await page.locator("input[type='password']").first().isVisible({ timeout: 1000 }).catch(() => false)) {
+    return true;
+  }
+
+  const text = await pageText(page);
+  return /Unified Authentication System|User ID\s+\(UTID|Password|Login to University of Tsukuba manaba service/i.test(text);
 }
 
 async function pageText(page: import("playwright").Page): Promise<string> {
