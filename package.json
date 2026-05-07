@@ -9,8 +9,6 @@
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
     "register-commands": "tsx src/registerCommands.ts",
-    "login": "tsx src/manualLoginCli.ts",
-    "check-session": "tsx src/checkSessionCli.ts",
     "test": "vitest run"
   },
   "dependencies": {

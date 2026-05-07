@@ -1,7 +1,6 @@
-import type { Cookie } from "playwright";
-
-export type StoredSession = {
-  cookies: Cookie[];
+export type StoredCredential = {
+  userId: string;
+  password: string;
   displayName: string | null;
 };
 

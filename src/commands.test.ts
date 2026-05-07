@@ -2,13 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import {
   handleCommand,
   handleRegisterModal,
-  parseCookieInput,
-  parseSessionCookieValue,
   type CommandDeps
 } from "./commands.js";
 import type { AppConfig } from "./config.js";
 import { decryptJson } from "./crypto.js";
-import type { StoredSession } from "./types.js";
+import type { StoredCredential } from "./types.js";
 
 const config = {
   discordGuildId: "guild",
@@ -108,7 +106,7 @@ describe("handleCommand", () => {
     expect(reply).toHaveBeenCalledWith({
       ephemeral: true,
       content: [
-        "respon session: 登録済み（最終確認: 2026-05-07 09:00:00）",
+        "respon credential: 登録済み（最終更新: 2026-05-07 09:00:00）",
         "読み取り/投稿チャンネル: <#channel>"
       ].join("\n")
     });
@@ -116,75 +114,37 @@ describe("handleCommand", () => {
 });
 
 describe("handleRegisterModal", () => {
-  it("stores a pasted SESSION cookie value without authcheck", async () => {
-    const checkSession = vi.fn();
+  it("stores a submitted credential", async () => {
     const saveUserSession = vi.fn();
     const reply = vi.fn();
+    const getTextInputValue = vi
+      .fn()
+      .mockReturnValueOnce("user-id")
+      .mockReturnValueOnce("password-value");
 
     await handleRegisterModal(
       {
         user: { id: "user" },
-        fields: { getTextInputValue: vi.fn().mockReturnValue("SESSION=session-value") },
+        fields: { getTextInputValue },
         reply
       } as never,
       {
         config,
         db: { saveUserSession },
-        responClient: { checkSession }
+        responClient: {}
       } as unknown as CommandDeps
     );
 
-    expect(checkSession).not.toHaveBeenCalled();
     const saved = saveUserSession.mock.calls[0][0];
     expect(saved.discordUserId).toBe("user");
-    expect(
-      decryptJson<StoredSession>(saved.encryptedSession, config.encryptionKey).cookies[0]?.value
-    ).toBe("session-value");
+    expect(decryptJson<StoredCredential>(saved.encryptedSession, config.encryptionKey)).toEqual({
+      userId: "user-id",
+      password: "password-value",
+      displayName: null
+    });
     expect(reply).toHaveBeenCalledWith({
       ephemeral: true,
-      content:
-        "respon cookie を保存しました。実際に提出できるかは受付番号投稿時に判定します。"
+      content: "respon credential を暗号化して保存しました。実際に提出できるかは受付番号投稿時に判定します。"
     });
-  });
-});
-
-describe("parseSessionCookieValue", () => {
-  it("accepts either a raw value or a SESSION pair", () => {
-    expect(parseSessionCookieValue("raw-value")).toBe("raw-value");
-    expect(parseSessionCookieValue("SESSION=pair-value")).toBe("pair-value");
-    expect(parseSessionCookieValue('SESSION: "colon-value"')).toBe("colon-value");
-    expect(parseSessionCookieValue('SESSION:"colon-value"')).toBe("colon-value");
-    expect(parseSessionCookieValue('"quoted-raw-value"')).toBe("quoted-raw-value");
-    expect(parseSessionCookieValue("foo=bar; SESSION=pair-value; baz=qux")).toBe("pair-value");
-    expect(parseSessionCookieValue("   ")).toBeNull();
-  });
-});
-
-describe("parseCookieInput", () => {
-  it("accepts a full Cookie header", () => {
-    expect(parseCookieInput("Cookie: foo=bar; SESSION=session-value; baz=qux")).toEqual([
-      { name: "foo", value: "bar" },
-      { name: "SESSION", value: "session-value" },
-      { name: "baz", value: "qux" }
-    ]);
-  });
-
-  it("accepts Firefox copied request header JSON", () => {
-    expect(
-      parseCookieInput(
-        JSON.stringify({
-          requestHeaders: {
-            headers: [
-              { name: "Accept", value: "text/html" },
-              { name: "Cookie", value: "bahamatoken=token; manabaurl=url; SESSION=session" }
-            ]
-          }
-        })
-      )
-    ).toEqual([
-      { name: "bahamatoken", value: "token" },
-      { name: "manabaurl", value: "url" },
-      { name: "SESSION", value: "session" }
-    ]);
   });
 });

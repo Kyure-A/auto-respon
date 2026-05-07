@@ -1,10 +1,10 @@
-import { chromium, type Browser, type BrowserContext, type Cookie } from "playwright";
+import { chromium, type Browser } from "playwright";
 import type { AppConfig } from "./config.js";
-import type { StoredSession, SubmitStatus } from "./types.js";
+import type { StoredCredential, SubmitStatus } from "./types.js";
 
 export type ResponSubmitInput = {
   discordUserId: string;
-  session: StoredSession;
+  credential: StoredCredential;
   attendCode: string;
 };
 
@@ -14,7 +14,7 @@ export type ResponSubmitOutput = {
 };
 
 export type ManualLoginOutput = {
-  session: StoredSession;
+  credential: StoredCredential;
 };
 
 export type SessionCheckResult = {
@@ -27,62 +27,17 @@ export type SessionCheckResult = {
 export class ResponClient {
   constructor(private readonly config: AppConfig) {}
 
-  async manualLogin(): Promise<ManualLoginOutput> {
-    const browser = await chromium.launch({ headless: this.config.playwrightHeadless });
-    const context = await browser.newContext();
-
-    try {
-      const page = await context.newPage();
-      await page.goto(this.config.responAttendUrl, { waitUntil: "domcontentloaded" });
-      await page.goto(`${this.config.responBaseUrl}/ct/attend/pc`, {
-        waitUntil: "domcontentloaded"
-      });
-
-      await page.waitForFunction(
-        async () => {
-          const response = await fetch("/api/authcheck", { credentials: "include" });
-          const json = await response.json();
-          return json.status === "ok";
-        },
-        undefined,
-        { timeout: this.config.responLoginTimeoutMs }
-      );
-
-      const displayName = await extractDisplayName(page);
-      return {
-        session: {
-          cookies: await context.cookies(this.config.responBaseUrl),
-          displayName
-        }
-      };
-    } finally {
-      await browser.close();
-    }
-  }
-
-  async verifySession(session: StoredSession): Promise<boolean> {
-    return (await this.checkSession(session)).ok;
-  }
-
-  async checkSession(session: StoredSession): Promise<SessionCheckResult> {
-    try {
-      return await this.authcheck(session);
-    } catch (error) {
-      return {
-        ok: false,
-        reason: error instanceof Error ? error.message : "unknown authcheck error"
-      };
-    }
-  }
-
   async submitAttendCode(input: ResponSubmitInput): Promise<ResponSubmitOutput> {
     return withBrowser(async (browser) => {
       const context = await browser.newContext();
-      await addCookies(context, input.session.cookies);
       const page = await context.newPage();
 
       try {
         await page.goto(this.config.responAttendUrl, { waitUntil: "domcontentloaded" });
+        const loginResult = await loginIfNeeded(page, input.credential, this.config.responAttendUrl);
+        if (loginResult) {
+          return { status: "reauth_required", reason: loginResult };
+        }
 
         const blocked = await detectManualBarrier(page);
         if (blocked) {
@@ -163,32 +118,56 @@ export class ResponClient {
     });
   }
 
-  private async authcheck(session: StoredSession): Promise<SessionCheckResult> {
-    const cookieHeader = session.cookies
-      .map((cookie) => `${cookie.name}=${cookie.value}`)
-      .join("; ");
-    const response = await fetch(`${this.config.responBaseUrl}/api/authcheck`, {
-      headers: {
-        cookie: cookieHeader,
-        accept: "application/json"
-      },
-      redirect: "manual"
-    });
-    if (!response.ok) {
-      return {
-        ok: false,
-        httpStatus: response.status,
-        reason: `HTTP ${response.status}`
-      };
-    }
-    const json = await response.json();
-    return {
-      ok: json.status === "ok",
-      httpStatus: response.status,
-      responStatus: typeof json.status === "string" ? json.status : undefined,
-      reason: typeof json.reason === "string" ? json.reason : undefined
-    };
+}
+
+async function loginIfNeeded(
+  page: import("playwright").Page,
+  credential: StoredCredential,
+  attendUrl: string
+): Promise<string | null> {
+  const passwordInput = page.locator("input[type='password']").first();
+  if (!(await passwordInput.isVisible({ timeout: 2000 }).catch(() => false))) {
+    return null;
   }
+
+  const userInput = await firstVisibleLocator(page, [
+    "input[name='username']",
+    "input[name='user']",
+    "input[name='j_username']",
+    "input[name='loginfmt']",
+    "input[type='email']",
+    "input[type='text']"
+  ]);
+  if (!userInput) {
+    return "login page was shown but user ID input was not found";
+  }
+
+  await userInput.fill(credential.userId);
+  await passwordInput.fill(credential.password);
+  const clicked = await clickFirst(page, [
+    "button[type='submit']",
+    "input[type='submit']",
+    "button:has-text('Login')",
+    "button:has-text('ログイン')",
+    "input[value='Login']",
+    "input[value='ログイン']"
+  ]);
+  if (!clicked) {
+    return "login page was shown but login button was not found";
+  }
+
+  await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
+  await page.waitForTimeout(1200);
+  if (await passwordInput.isVisible({ timeout: 1000 }).catch(() => false)) {
+    return "login did not leave the password page";
+  }
+
+  await page.goto(attendUrl, { waitUntil: "domcontentloaded" });
+  if (await page.locator("input[type='password']").first().isVisible({ timeout: 1000 }).catch(() => false)) {
+    return "login was required again after returning to respon";
+  }
+
+  return null;
 }
 
 function withPageExcerpt(reason: string, text: string): string {
@@ -224,21 +203,6 @@ async function withBrowser<T>(callback: (browser: Browser) => Promise<T>): Promi
   } finally {
     await browser.close();
   }
-}
-
-async function addCookies(context: BrowserContext, cookies: Cookie[]): Promise<void> {
-  if (cookies.length === 0) {
-    return;
-  }
-  await context.addCookies(cookies);
-}
-
-async function extractDisplayName(page: { evaluate: <T>(fn: () => T | Promise<T>) => Promise<T> }) {
-  return page.evaluate(() => {
-    const body = document.body.innerText;
-    const match = body.match(/(?:氏名|名前|Name)[:：]\s*(.+)/);
-    return match?.[1]?.trim() ?? null;
-  });
 }
 
 async function firstVisibleLocator(page: import("playwright").Page, selectors: string[]) {

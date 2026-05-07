@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { handleMessage, summarizeResults, type BotDeps } from "./bot.js";
 import type { AppConfig } from "./config.js";
 import { encryptJson } from "./crypto.js";
-import type { StoredSession } from "./types.js";
+import type { StoredCredential } from "./types.js";
 
 const config = {
   discordGuildId: "guild",
@@ -12,7 +12,7 @@ const config = {
 
 describe("handleMessage", () => {
   it("submits a valid attendance code for registered sessions only", async () => {
-    const session: StoredSession = { cookies: [], displayName: null };
+    const credential: StoredCredential = { userId: "user", password: "pass", displayName: null };
     const submitAttendCode = vi.fn().mockResolvedValue({ status: "success" });
     const send = vi.fn();
     const deps = {
@@ -22,7 +22,7 @@ describe("handleMessage", () => {
         listUserSessions: () => [
           {
             discordUserId: "user-1",
-            encryptedSession: encryptJson(session, config.encryptionKey),
+            encryptedSession: encryptJson(credential, config.encryptionKey),
             displayName: null,
             verifiedAt: "now",
             createdAt: "now",
@@ -51,7 +51,7 @@ describe("handleMessage", () => {
 
     expect(submitAttendCode).toHaveBeenCalledWith({
       discordUserId: "user-1",
-      session,
+      credential,
       attendCode: "123456789"
     });
     expect(send).toHaveBeenCalledWith(expect.stringContaining("成功: 1"));
@@ -94,7 +94,7 @@ describe("handleMessage", () => {
   });
 
   it("posts unexpected-page details to the configured channel with a user mention", async () => {
-    const session: StoredSession = { cookies: [], displayName: null };
+    const credential: StoredCredential = { userId: "user", password: "pass", displayName: null };
     const submitAttendCode = vi.fn().mockResolvedValue({
       status: "unexpected_page",
       reason: "completion message was not detected"
@@ -107,7 +107,7 @@ describe("handleMessage", () => {
         listUserSessions: () => [
           {
             discordUserId: "user-1",
-            encryptedSession: encryptJson(session, config.encryptionKey),
+            encryptedSession: encryptJson(credential, config.encryptionKey),
             displayName: null,
             verifiedAt: "now",
             createdAt: "now",

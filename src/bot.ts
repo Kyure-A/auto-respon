@@ -10,7 +10,7 @@ import type { AppConfig } from "./config.js";
 import {
   handleCommand,
   handleRegisterModal,
-  loadStoredSession,
+  loadStoredCredential,
   REGISTER_MODAL_ID
 } from "./commands.js";
 import type { AppDatabase } from "./db.js";
@@ -96,17 +96,17 @@ export async function handleMessage(message: Message, deps: BotDeps): Promise<vo
   const sessions = deps.db.listUserSessions();
   if (sessions.length === 0) {
     await sendToConfiguredChannel(message, settings.outputChannelId, [
-      "登録済み respon session がありません。"
+      "登録済み respon credential がありません。"
     ]);
     return;
   }
 
   const results = await mapWithConcurrency(sessions, deps.config.responConcurrency, async (record) => {
     try {
-      const session = loadStoredSession(record.encryptedSession, deps.config);
+      const credential = loadStoredCredential(record.encryptedSession, deps.config);
       const output = await deps.responClient.submitAttendCode({
         discordUserId: record.discordUserId,
-        session,
+        credential,
         attendCode
       });
       return { discordUserId: record.discordUserId, ...output } satisfies SubmitResult;

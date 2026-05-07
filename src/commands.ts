@@ -12,14 +12,15 @@ import type { AppConfig } from "./config.js";
 import { decryptJson, encryptJson } from "./crypto.js";
 import type { AppDatabase } from "./db.js";
 import { ResponClient } from "./responClient.js";
-import type { StoredSession } from "./types.js";
+import type { StoredCredential } from "./types.js";
 
-export const REGISTER_MODAL_ID = "register-session-cookie";
-const SESSION_COOKIE_INPUT_ID = "session-cookie-value";
+export const REGISTER_MODAL_ID = "register-credential";
+const USER_ID_INPUT_ID = "respon-user-id";
+const PASSWORD_INPUT_ID = "respon-password";
 
 export const registerCommand = new SlashCommandBuilder()
   .setName("register")
-  .setDescription("Register your respon SESSION cookie");
+  .setDescription("Register your respon login credential");
 
 export const setChannelCommand = new SlashCommandBuilder()
   .setName("set-channel")
@@ -64,33 +65,20 @@ export async function handleRegisterModal(
   interaction: ModalSubmitInteraction,
   deps: CommandDeps
 ): Promise<void> {
-  const cookies = parseCookieInput(
-    interaction.fields.getTextInputValue(SESSION_COOKIE_INPUT_ID)
-  );
-  if (cookies.length === 0) {
+  const userId = interaction.fields.getTextInputValue(USER_ID_INPUT_ID).trim();
+  const password = interaction.fields.getTextInputValue(PASSWORD_INPUT_ID);
+  if (!userId || !password) {
     await interaction.reply({
       ephemeral: true,
-      content:
-        "Cookie を読み取れませんでした。`Cookie: ...`、`SESSION=...`、`SESSION:\"...\"`、または value のみを貼ってください。"
+      content: "User ID と password の両方を入力してください。"
     });
     return;
   }
 
-  const session = createStoredSessionFromCookies(cookies, deps.config);
-  if (!session.cookies.some((cookie) => cookie.name === "SESSION")) {
-    await interaction.reply({
-      ephemeral: true,
-      content:
-        "SESSION cookie が含まれていません。Firefox の request headers JSON、または `Cookie: ... SESSION=...` を貼ってください。"
-    });
-    return;
-  }
-
-  saveStoredSession(interaction.user.id, session, deps);
+  saveStoredCredential(interaction.user.id, { userId, password, displayName: null }, deps);
   await interaction.reply({
     ephemeral: true,
-    content:
-      "respon cookie を保存しました。実際に提出できるかは受付番号投稿時に判定します。"
+    content: "respon credential を暗号化して保存しました。実際に提出できるかは受付番号投稿時に判定します。"
   });
 }
 
@@ -143,8 +131,8 @@ async function handleStatus(
     ephemeral: true,
     content: [
       session
-        ? `respon session: 登録済み（最終確認: ${session.verifiedAt}）`
-        : "respon session: 未登録",
+        ? `respon credential: 登録済み（最終更新: ${session.verifiedAt}）`
+        : "respon credential: 未登録",
       channelStatus
     ].join("\n")
   });
@@ -154,149 +142,38 @@ async function showRegisterModal(
   interaction: ChatInputCommandInteraction,
   deps: CommandDeps
 ): Promise<void> {
-  const origin = new URL(deps.config.responBaseUrl).host;
   const modal = new ModalBuilder()
     .setCustomId(REGISTER_MODAL_ID)
-    .setTitle("respon SESSION cookie 登録")
+    .setTitle("respon credential 登録")
     .addComponents(
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
-          .setCustomId(SESSION_COOKIE_INPUT_ID)
-          .setLabel("Cookie header または SESSION value")
-          .setStyle(TextInputStyle.Paragraph)
+          .setCustomId(USER_ID_INPUT_ID)
+          .setLabel("User ID")
+          .setStyle(TextInputStyle.Short)
           .setRequired(true)
-          .setPlaceholder(`推奨: Network > /api/authcheck > Request Headers > Cookie`)
+          .setPlaceholder("UTID-13 または UTID-NAME")
+      ),
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId(PASSWORD_INPUT_ID)
+          .setLabel("Password")
+          .setStyle(TextInputStyle.Short)
+          .setRequired(true)
       )
     );
 
   await interaction.showModal(modal);
 }
 
-function saveStoredSession(discordUserId: string, session: StoredSession, deps: CommandDeps): void {
+function saveStoredCredential(discordUserId: string, credential: StoredCredential, deps: CommandDeps): void {
   deps.db.saveUserSession({
     discordUserId,
-    encryptedSession: encryptJson(session, deps.config.encryptionKey),
-    displayName: session.displayName
+    encryptedSession: encryptJson(credential, deps.config.encryptionKey),
+    displayName: credential.displayName
   });
 }
 
-export function loadStoredSession(encryptedSession: string, config: AppConfig): StoredSession {
-  return decryptJson<StoredSession>(encryptedSession, config.encryptionKey);
-}
-
-export function parseSessionCookieValue(input: string): string | null {
-  return parseCookieInput(input).find((cookie) => cookie.name === "SESSION")?.value ?? null;
-}
-
-export function parseCookieInput(input: string): Array<{ name: string; value: string }> {
-  const trimmed = input.trim();
-  if (trimmed.length === 0) {
-    return [];
-  }
-
-  const jsonCookieHeader = extractCookieHeaderFromJson(trimmed);
-  if (jsonCookieHeader) {
-    return parseCookieInput(jsonCookieHeader);
-  }
-
-  const withoutCookieLabel = trimmed.replace(/^Cookie:\s*/i, "");
-  if (withoutCookieLabel.includes("=") && withoutCookieLabel.includes(";")) {
-    return withoutCookieLabel
-      .split(";")
-      .map((part) => parseCookiePair(part.trim()))
-      .filter((cookie): cookie is { name: string; value: string } => cookie !== null);
-  }
-
-  const pairMatch = withoutCookieLabel.match(/^SESSION=([^;\s]+)$/);
-  if (pairMatch?.[1]) {
-    return [{ name: "SESSION", value: pairMatch[1].replace(/^["']|["']$/g, "") }];
-  }
-
-  const colonMatch = withoutCookieLabel.match(/^SESSION:\s*["']?([^"']+)["']?$/);
-  if (colonMatch?.[1]) {
-    return [{ name: "SESSION", value: colonMatch[1].trim() }];
-  }
-
-  return [{ name: "SESSION", value: withoutCookieLabel.replace(/^["']|["']$/g, "") }];
-}
-
-function extractCookieHeaderFromJson(input: string): string | null {
-  if (!input.startsWith("{")) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(input) as unknown;
-    const headers = findHeaderArray(parsed);
-    const cookieHeader = headers?.find(
-      (header) => header.name.toLowerCase() === "cookie"
-    );
-    return cookieHeader?.value ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function findHeaderArray(value: unknown): Array<{ name: string; value: string }> | null {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-
-  const object = value as Record<string, unknown>;
-  if (Array.isArray(object.headers) && isHeaderArray(object.headers)) {
-    return object.headers;
-  }
-
-  for (const nested of Object.values(object)) {
-    const headers = findHeaderArray(nested);
-    if (headers) {
-      return headers;
-    }
-  }
-
-  return null;
-}
-
-function isHeaderArray(value: unknown[]): value is Array<{ name: string; value: string }> {
-  return value.every(
-    (item) =>
-      item !== null &&
-      typeof item === "object" &&
-      typeof (item as Record<string, unknown>).name === "string" &&
-      typeof (item as Record<string, unknown>).value === "string"
-  );
-}
-
-function parseCookiePair(input: string): { name: string; value: string } | null {
-  const index = input.indexOf("=");
-  if (index <= 0) {
-    return null;
-  }
-
-  const name = input.slice(0, index).trim();
-  const value = input.slice(index + 1).trim().replace(/^["']|["']$/g, "");
-  if (!name || !value) {
-    return null;
-  }
-  return { name, value };
-}
-
-function createStoredSessionFromCookies(
-  cookies: Array<{ name: string; value: string }>,
-  config: AppConfig
-): StoredSession {
-  const domain = new URL(config.responBaseUrl).hostname;
-  return {
-    cookies: cookies.map((cookie) => ({
-      name: cookie.name,
-      value: cookie.value,
-      domain,
-      path: "/",
-      expires: -1,
-      httpOnly: true,
-      secure: true,
-      sameSite: "Lax"
-    })),
-    displayName: null
-  };
+export function loadStoredCredential(encryptedSession: string, config: AppConfig): StoredCredential {
+  return decryptJson<StoredCredential>(encryptedSession, config.encryptionKey);
 }
