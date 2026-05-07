@@ -116,8 +116,8 @@ describe("handleCommand", () => {
 });
 
 describe("handleRegisterModal", () => {
-  it("verifies and stores a pasted SESSION cookie value", async () => {
-    const checkSession = vi.fn().mockResolvedValue({ ok: true });
+  it("stores a pasted SESSION cookie value without authcheck", async () => {
+    const checkSession = vi.fn();
     const saveUserSession = vi.fn();
     const reply = vi.fn();
 
@@ -134,21 +134,7 @@ describe("handleRegisterModal", () => {
       } as unknown as CommandDeps
     );
 
-    expect(checkSession).toHaveBeenCalledWith({
-      cookies: [
-        {
-          name: "SESSION",
-          value: "session-value",
-          domain: "atmnb.tsukuba.ac.jp",
-          path: "/",
-          expires: -1,
-          httpOnly: true,
-          secure: true,
-          sameSite: "Lax"
-        }
-      ],
-      displayName: null
-    });
+    expect(checkSession).not.toHaveBeenCalled();
     const saved = saveUserSession.mock.calls[0][0];
     expect(saved.discordUserId).toBe("user");
     expect(
@@ -156,7 +142,8 @@ describe("handleRegisterModal", () => {
     ).toBe("session-value");
     expect(reply).toHaveBeenCalledWith({
       ephemeral: true,
-      content: "respon SESSION cookie を保存しました。"
+      content:
+        "respon cookie を保存しました。実際に提出できるかは受付番号投稿時に判定します。"
     });
   });
 });

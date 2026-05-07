@@ -77,20 +77,11 @@ export async function handleRegisterModal(
   }
 
   const session = createStoredSessionFromCookies(cookies, deps.config);
-  const sessionCheck = await deps.responClient.checkSession(session);
-  if (!sessionCheck.ok) {
+  if (!session.cookies.some((cookie) => cookie.name === "SESSION")) {
     await interaction.reply({
       ephemeral: true,
       content:
-        [
-          "この SESSION cookie は respon で認証済みとして確認できませんでした。",
-          formatSessionCheck(sessionCheck),
-          "確認してください:",
-          "1. `https://atmnb.tsukuba.ac.jp/attend/tsukuba` にログイン済みのブラウザから取得した値か",
-          "2. 可能なら Network タブの `/api/authcheck` request から `Cookie` header 全体をコピーしているか",
-          "3. `Cookie: ...`、`SESSION:\"...\"`、`SESSION=...`、value だけのいずれかで貼っているか",
-          "4. コピー後にログアウト・再ログインしていないか"
-        ].join("\n")
+        "SESSION cookie が含まれていません。Firefox の request headers JSON、または `Cookie: ... SESSION=...` を貼ってください。"
     });
     return;
   }
@@ -98,20 +89,9 @@ export async function handleRegisterModal(
   saveStoredSession(interaction.user.id, session, deps);
   await interaction.reply({
     ephemeral: true,
-    content: "respon SESSION cookie を保存しました。"
+    content:
+      "respon cookie を保存しました。実際に提出できるかは受付番号投稿時に判定します。"
   });
-}
-
-function formatSessionCheck(sessionCheck: {
-  httpStatus?: number;
-  responStatus?: string;
-  reason?: string;
-}): string {
-  return [
-    `HTTP status: ${sessionCheck.httpStatus ?? "unknown"}`,
-    `respon status: ${sessionCheck.responStatus ?? "unknown"}`,
-    `reason: ${sessionCheck.reason ?? "unknown"}`
-  ].join("\n");
 }
 
 async function handleChannelSet(

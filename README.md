@@ -40,7 +40,7 @@ npm run start
 ## Commands
 
 - `/set-channel`: 実行されたチャンネルを、受付番号の読み取り・結果投稿チャンネルに設定します。
-- `/register`: Discord modal に respon の `Cookie` header または `SESSION` cookie value を貼り付け、Discord ユーザーに紐付けて保存します。
+- `/register`: Discord modal に respon の `Cookie` header または `SESSION` cookie value を貼り付け、Discord ユーザーに紐付けて保存します。登録時には authcheck せず、実際の有効性は受付番号投稿時に判定します。
 - `/status`: 自分の respon session 登録状態とチャンネル設定を確認します。
 
 `/register` に貼る値は、ブラウザで respon にログインした後に取得します。

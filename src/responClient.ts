@@ -82,14 +82,6 @@ export class ResponClient {
       const page = await context.newPage();
 
       try {
-        const authcheck = await this.authcheck(input.session);
-        if (!authcheck.ok) {
-          return {
-            status: "reauth_required",
-            reason: authcheck.reason ?? "respon session is not authenticated"
-          };
-        }
-
         await page.goto(this.config.responAttendUrl, { waitUntil: "domcontentloaded" });
 
         const blocked = await detectManualBarrier(page);
@@ -100,11 +92,17 @@ export class ResponClient {
         const codeInput = await firstVisibleLocator(page, [
           "input[name='code']",
           "input#code",
+          "input[placeholder*='9']",
+          "input[aria-label*='9']",
           "input[type='tel']",
           "input[type='number']",
           "input[type='text']"
         ]);
         if (!codeInput) {
+          const text = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
+          if (/(login|ログイン|unauthorized|認証|relogin)/i.test(text) || page.url().includes("login")) {
+            return { status: "reauth_required", reason: "attendance code input was not found on login page" };
+          }
           return { status: "unexpected_page", reason: "attendance code input was not found" };
         }
 
@@ -112,6 +110,8 @@ export class ResponClient {
         await clickFirst(page, [
           "button[type='submit']",
           "input[type='submit']",
+          "button:has-text('GO')",
+          "input[value='GO']",
           "button:has-text('送信')",
           "button:has-text('提出')",
           "button:has-text('確認')",
