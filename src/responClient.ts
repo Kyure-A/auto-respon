@@ -133,13 +133,18 @@ async function loginIfNeeded(
   const userInput = await firstVisibleLocator(page, [
     "input[name='username']",
     "input[name='user']",
+    "input[name='userid']",
+    "input[name='USERID']",
+    "input[name='j_user']",
     "input[name='j_username']",
     "input[name='loginfmt']",
+    "input[id*='user' i]",
+    "input[id*='login' i]",
     "input[type='email']",
     "input[type='text']"
   ]);
   if (!userInput) {
-    return "login page was shown but user ID input was not found";
+    return withPageExcerpt("login page was shown but user ID input was not found", await pageText(page));
   }
 
   await userInput.fill(credential.userId);
@@ -147,27 +152,36 @@ async function loginIfNeeded(
   const clicked = await clickFirst(page, [
     "button[type='submit']",
     "input[type='submit']",
+    "button[name='submit']",
+    "input[name='submit']",
     "button:has-text('Login')",
     "button:has-text('ログイン')",
     "input[value='Login']",
-    "input[value='ログイン']"
+    "input[value='LOGIN']",
+    "input[value='login']",
+    "input[value='ログイン']",
+    "button"
   ]);
   if (!clicked) {
-    return "login page was shown but login button was not found";
+    return withPageExcerpt("login page was shown but login button was not found", await pageText(page));
   }
 
-  await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
-  await page.waitForTimeout(1200);
+  await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
+  await page.waitForTimeout(2000);
   if (await passwordInput.isVisible({ timeout: 1000 }).catch(() => false)) {
-    return "login did not leave the password page";
+    return withPageExcerpt("login did not leave the password page", await pageText(page));
   }
 
   await page.goto(attendUrl, { waitUntil: "domcontentloaded" });
   if (await page.locator("input[type='password']").first().isVisible({ timeout: 1000 }).catch(() => false)) {
-    return "login was required again after returning to respon";
+    return withPageExcerpt("login was required again after returning to respon", await pageText(page));
   }
 
   return null;
+}
+
+async function pageText(page: import("playwright").Page): Promise<string> {
+  return page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
 }
 
 function withPageExcerpt(reason: string, text: string): string {
