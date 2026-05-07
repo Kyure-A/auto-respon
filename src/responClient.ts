@@ -38,6 +38,13 @@ export class ResponClient {
         if (loginResult) {
           return { status: "reauth_required", reason: loginResult };
         }
+        await page.waitForTimeout(1000);
+        if (await isLoginPage(page)) {
+          const retryLoginResult = await loginIfNeeded(page, input.credential, this.config.responAttendUrl);
+          if (retryLoginResult) {
+            return { status: "reauth_required", reason: retryLoginResult };
+          }
+        }
         if (await isLoginPage(page)) {
           return {
             status: "reauth_required",
@@ -56,8 +63,7 @@ export class ResponClient {
           "input[placeholder*='9']",
           "input[aria-label*='9']",
           "input[type='tel']",
-          "input[type='number']",
-          "input[type='text']"
+          "input[type='number']"
         ]);
         if (!codeInput) {
           const text = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
@@ -85,6 +91,14 @@ export class ResponClient {
         ]);
 
         await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
+        await page.waitForTimeout(1000);
+
+        const postCodeLoginResult = await loginIfNeeded(page, input.credential, this.config.responAttendUrl);
+        if (postCodeLoginResult) {
+          return { status: "reauth_required", reason: postCodeLoginResult };
+        }
+        await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
+        await page.waitForTimeout(1000);
 
         const confirmButton = await firstVisibleLocator(page, [
           "button:has-text('送信')",
@@ -132,21 +146,23 @@ async function loginIfNeeded(
   attendUrl: string
 ): Promise<string | null> {
   await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
-  const passwordInput = page.locator("input[type='password']").first();
-  const passwordVisible = await passwordInput.isVisible({ timeout: 5000 }).catch(() => false);
-  if (!passwordVisible && !(await isLoginPage(page))) {
+  await page.waitForTimeout(1500);
+  const loginPage = await isLoginPage(page);
+  const passwordExists = await page.locator("input[type='password']").count().then((count) => count > 0).catch(() => false);
+  if (!passwordExists && !loginPage) {
     return null;
   }
-  const submitted = passwordVisible
-    ? await submitLoginWithLocators(page, credential)
-    : await submitLoginWithDom(page, credential);
-  if (!submitted && !(await submitLoginWithDom(page, credential))) {
+
+  const submitted =
+    (await submitLoginWithDom(page, credential)) ||
+    (await submitLoginWithLocators(page, credential));
+  if (!submitted) {
     return withPageExcerpt("login page was shown but login form could not be submitted", await pageText(page));
   }
 
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
   await page.waitForTimeout(2000);
-  if (await passwordInput.isVisible({ timeout: 1000 }).catch(() => false)) {
+  if (await page.locator("input[type='password']").first().isVisible({ timeout: 1000 }).catch(() => false)) {
     return withPageExcerpt("login did not leave the password page", await pageText(page));
   }
 
