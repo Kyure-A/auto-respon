@@ -1,30 +1,28 @@
 import { loadConfig } from "./config.js";
-import { parseSessionCookieValue } from "./commands.js";
+import { parseCookieInput } from "./commands.js";
 import { ResponClient } from "./responClient.js";
 import type { StoredSession } from "./types.js";
 
 const input = process.argv.slice(2).join(" ");
-const cookieValue = parseSessionCookieValue(input);
-if (!cookieValue) {
-  console.error('Usage: npm run check-session -- \'SESSION:"..."\'');
+const cookies = parseCookieInput(input);
+if (cookies.length === 0) {
+  console.error('Usage: npm run check-session -- \'Cookie: SESSION=...; other=...\'');
   process.exit(1);
 }
 
 const config = loadConfig();
 const responClient = new ResponClient(config);
 const session: StoredSession = {
-  cookies: [
-    {
-      name: "SESSION",
-      value: cookieValue,
-      domain: new URL(config.responBaseUrl).hostname,
-      path: "/",
-      expires: -1,
-      httpOnly: true,
-      secure: true,
-      sameSite: "Lax"
-    }
-  ],
+  cookies: cookies.map((cookie) => ({
+    name: cookie.name,
+    value: cookie.value,
+    domain: new URL(config.responBaseUrl).hostname,
+    path: "/",
+    expires: -1,
+    httpOnly: true,
+    secure: true,
+    sameSite: "Lax"
+  })),
   displayName: null
 };
 

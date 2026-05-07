@@ -64,18 +64,19 @@ export async function handleRegisterModal(
   interaction: ModalSubmitInteraction,
   deps: CommandDeps
 ): Promise<void> {
-  const cookieValue = parseSessionCookieValue(
+  const cookies = parseCookieInput(
     interaction.fields.getTextInputValue(SESSION_COOKIE_INPUT_ID)
   );
-  if (!cookieValue) {
+  if (cookies.length === 0) {
     await interaction.reply({
       ephemeral: true,
-      content: "SESSION cookie value を読み取れませんでした。`SESSION=...` または value のみを貼ってください。"
+      content:
+        "Cookie を読み取れませんでした。`Cookie: ...`、`SESSION=...`、`SESSION:\"...\"`、または value のみを貼ってください。"
     });
     return;
   }
 
-  const session = createStoredSessionFromCookie(cookieValue, deps.config);
+  const session = createStoredSessionFromCookies(cookies, deps.config);
   const sessionCheck = await deps.responClient.checkSession(session);
   if (!sessionCheck.ok) {
     await interaction.reply({
@@ -86,8 +87,8 @@ export async function handleRegisterModal(
           formatSessionCheck(sessionCheck),
           "確認してください:",
           "1. `https://atmnb.tsukuba.ac.jp/attend/tsukuba` にログイン済みのブラウザから取得した値か",
-          "2. Cookie 名が `SESSION` の行か",
-          "3. `Value` だけ、または `SESSION:\"...\"` の形式で貼っているか",
+          "2. 可能なら Network タブの `/api/authcheck` request から `Cookie` header 全体をコピーしているか",
+          "3. `Cookie: ...`、`SESSION:\"...\"`、`SESSION=...`、value だけのいずれかで貼っているか",
           "4. コピー後にログアウト・再ログインしていないか"
         ].join("\n")
     });
@@ -181,10 +182,10 @@ async function showRegisterModal(
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId(SESSION_COOKIE_INPUT_ID)
-          .setLabel("SESSION の Value を貼り付け")
+          .setLabel("Cookie header または SESSION value")
           .setStyle(TextInputStyle.Paragraph)
           .setRequired(true)
-          .setPlaceholder(`DevTools > Application > Cookies > ${origin} > SESSION`)
+          .setPlaceholder(`推奨: Network > /api/authcheck > Request Headers > Cookie`)
       )
     );
 
@@ -204,38 +205,66 @@ export function loadStoredSession(encryptedSession: string, config: AppConfig): 
 }
 
 export function parseSessionCookieValue(input: string): string | null {
+  return parseCookieInput(input).find((cookie) => cookie.name === "SESSION")?.value ?? null;
+}
+
+export function parseCookieInput(input: string): Array<{ name: string; value: string }> {
   const trimmed = input.trim();
   if (trimmed.length === 0) {
+    return [];
+  }
+
+  const withoutCookieLabel = trimmed.replace(/^Cookie:\s*/i, "");
+  if (withoutCookieLabel.includes("=") && withoutCookieLabel.includes(";")) {
+    return withoutCookieLabel
+      .split(";")
+      .map((part) => parseCookiePair(part.trim()))
+      .filter((cookie): cookie is { name: string; value: string } => cookie !== null);
+  }
+
+  const pairMatch = withoutCookieLabel.match(/^SESSION=([^;\s]+)$/);
+  if (pairMatch?.[1]) {
+    return [{ name: "SESSION", value: pairMatch[1].replace(/^["']|["']$/g, "") }];
+  }
+
+  const colonMatch = withoutCookieLabel.match(/^SESSION:\s*["']?([^"']+)["']?$/);
+  if (colonMatch?.[1]) {
+    return [{ name: "SESSION", value: colonMatch[1].trim() }];
+  }
+
+  return [{ name: "SESSION", value: withoutCookieLabel.replace(/^["']|["']$/g, "") }];
+}
+
+function parseCookiePair(input: string): { name: string; value: string } | null {
+  const index = input.indexOf("=");
+  if (index <= 0) {
     return null;
   }
 
-  const pairMatch = trimmed.match(/(?:^|;\s*)SESSION=([^;\s]+)/);
-  if (pairMatch?.[1]) {
-    return pairMatch[1].replace(/^["']|["']$/g, "");
+  const name = input.slice(0, index).trim();
+  const value = input.slice(index + 1).trim().replace(/^["']|["']$/g, "");
+  if (!name || !value) {
+    return null;
   }
-
-  const colonMatch = trimmed.match(/^SESSION:\s*["']?([^"']+)["']?$/);
-  if (colonMatch?.[1]) {
-    return colonMatch[1].trim();
-  }
-
-  return trimmed.replace(/^["']|["']$/g, "");
+  return { name, value };
 }
 
-function createStoredSessionFromCookie(cookieValue: string, config: AppConfig): StoredSession {
+function createStoredSessionFromCookies(
+  cookies: Array<{ name: string; value: string }>,
+  config: AppConfig
+): StoredSession {
+  const domain = new URL(config.responBaseUrl).hostname;
   return {
-    cookies: [
-      {
-        name: "SESSION",
-        value: cookieValue,
-        domain: new URL(config.responBaseUrl).hostname,
-        path: "/",
-        expires: -1,
-        httpOnly: true,
-        secure: true,
-        sameSite: "Lax"
-      }
-    ],
+    cookies: cookies.map((cookie) => ({
+      name: cookie.name,
+      value: cookie.value,
+      domain,
+      path: "/",
+      expires: -1,
+      httpOnly: true,
+      secure: true,
+      sameSite: "Lax"
+    })),
     displayName: null
   };
 }

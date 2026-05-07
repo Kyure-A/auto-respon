@@ -40,7 +40,7 @@ npm run start
 ## Commands
 
 - `/set-channel`: 実行されたチャンネルを、受付番号の読み取り・結果投稿チャンネルに設定します。
-- `/register`: Discord modal に respon の `SESSION` cookie value を貼り付け、Discord ユーザーに紐付けて保存します。
+- `/register`: Discord modal に respon の `Cookie` header または `SESSION` cookie value を貼り付け、Discord ユーザーに紐付けて保存します。
 - `/status`: 自分の respon session 登録状態とチャンネル設定を確認します。
 
 `/register` に貼る値は、ブラウザで respon にログインした後に取得します。
@@ -48,10 +48,10 @@ npm run start
 1. ブラウザで `RESPON_BASE_URL + /attend/${RESPON_SYSTEM_ID}` を開いてログインする。
 2. Developer Tools を開く。
 3. Application/Storage → Cookies → `RESPON_BASE_URL` を開く。
-4. `SESSION` 行の `Value` をコピーする。
+4. うまくいかない場合は Network タブで `/api/authcheck` を開き、Request Headers の `Cookie` header 全体をコピーする。
 5. Discord で `/register` を実行し、modal に貼り付ける。
 
-`SESSION=...`、`SESSION: "..."`、value だけのどれでも受け付けます。
+`Cookie: ...`、`SESSION=...`、`SESSION: "..."`、value だけのどれでも受け付けます。
 
 ## Notes
 

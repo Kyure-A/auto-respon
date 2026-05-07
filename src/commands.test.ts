@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   handleCommand,
   handleRegisterModal,
+  parseCookieInput,
   parseSessionCookieValue,
   type CommandDeps
 } from "./commands.js";
@@ -169,5 +170,15 @@ describe("parseSessionCookieValue", () => {
     expect(parseSessionCookieValue('"quoted-raw-value"')).toBe("quoted-raw-value");
     expect(parseSessionCookieValue("foo=bar; SESSION=pair-value; baz=qux")).toBe("pair-value");
     expect(parseSessionCookieValue("   ")).toBeNull();
+  });
+});
+
+describe("parseCookieInput", () => {
+  it("accepts a full Cookie header", () => {
+    expect(parseCookieInput("Cookie: foo=bar; SESSION=session-value; baz=qux")).toEqual([
+      { name: "foo", value: "bar" },
+      { name: "SESSION", value: "session-value" },
+      { name: "baz", value: "qux" }
+    ]);
   });
 });
