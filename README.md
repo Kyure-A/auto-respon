@@ -51,7 +51,7 @@ npm run start
 4. `SESSION` 行の `Value` をコピーする。
 5. Discord で `/register` を実行し、modal に貼り付ける。
 
-`SESSION=...` の形式でも、value だけでも受け付けます。
+`SESSION=...`、`SESSION: "..."`、value だけのどれでも受け付けます。
 
 ## Notes
 

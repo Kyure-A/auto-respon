@@ -164,6 +164,8 @@ describe("parseSessionCookieValue", () => {
   it("accepts either a raw value or a SESSION pair", () => {
     expect(parseSessionCookieValue("raw-value")).toBe("raw-value");
     expect(parseSessionCookieValue("SESSION=pair-value")).toBe("pair-value");
+    expect(parseSessionCookieValue('SESSION: "colon-value"')).toBe("colon-value");
+    expect(parseSessionCookieValue('"quoted-raw-value"')).toBe("quoted-raw-value");
     expect(parseSessionCookieValue("foo=bar; SESSION=pair-value; baz=qux")).toBe("pair-value");
     expect(parseSessionCookieValue("   ")).toBeNull();
   });

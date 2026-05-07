@@ -190,7 +190,16 @@ export function parseSessionCookieValue(input: string): string | null {
   }
 
   const pairMatch = trimmed.match(/(?:^|;\s*)SESSION=([^;\s]+)/);
-  return pairMatch?.[1] ?? trimmed;
+  if (pairMatch?.[1]) {
+    return pairMatch[1].replace(/^["']|["']$/g, "");
+  }
+
+  const colonMatch = trimmed.match(/^SESSION:\s*["']?([^"']+)["']?$/);
+  if (colonMatch?.[1]) {
+    return colonMatch[1].trim();
+  }
+
+  return trimmed.replace(/^["']|["']$/g, "");
 }
 
 function createStoredSessionFromCookie(cookieValue: string, config: AppConfig): StoredSession {
