@@ -7,7 +7,7 @@ import {
   type Message
 } from "discord.js";
 import type { AppConfig } from "./config.js";
-import { handleResponCommand, loadStoredSession } from "./commands.js";
+import { handleCommand, loadStoredSession } from "./commands.js";
 import type { AppDatabase } from "./db.js";
 import { ResponClient } from "./responClient.js";
 import { mapWithConcurrency } from "./submissionQueue.js";
@@ -35,12 +35,15 @@ export function createBot(deps: BotDeps): Client {
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
-    if (!interaction.isChatInputCommand() || interaction.commandName !== "respon") {
+    if (
+      !interaction.isChatInputCommand() ||
+      !["register", "set-channel"].includes(interaction.commandName)
+    ) {
       return;
     }
 
-    await handleResponCommand(interaction as ChatInputCommandInteraction, deps).catch(async (error) => {
-      console.error("respon command failed", redactError(error));
+    await handleCommand(interaction as ChatInputCommandInteraction, deps).catch(async (error) => {
+      console.error("command failed", redactError(error));
       if (interaction.replied || interaction.deferred) {
         await interaction.followUp({ ephemeral: true, content: "コマンド処理に失敗しました。" });
         return;

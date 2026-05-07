@@ -1,5 +1,4 @@
 import {
-  ChannelType,
   PermissionFlagsBits,
   SlashCommandBuilder,
   type ChatInputCommandInteraction
@@ -10,42 +9,16 @@ import type { AppDatabase } from "./db.js";
 import { ResponClient } from "./responClient.js";
 import type { StoredSession } from "./types.js";
 
-export const responCommand = new SlashCommandBuilder()
-  .setName("respon")
-  .setDescription("Manage respon auto submission")
-  .addSubcommand((subcommand) =>
-    subcommand.setName("login").setDescription("Open a manual respon login and store session cookies")
-  )
-  .addSubcommand((subcommand) =>
-    subcommand.setName("logout").setDescription("Remove your stored respon session")
-  )
-  .addSubcommand((subcommand) =>
-    subcommand.setName("status").setDescription("Show your stored respon session status")
-  )
-  .addSubcommandGroup((group) =>
-    group
-      .setName("channel")
-      .setDescription("Configure the attendance-code channel")
-      .addSubcommand((subcommand) =>
-        subcommand
-          .setName("set")
-          .setDescription("Set channels for reading codes and posting results")
-          .addChannelOption((option) =>
-            option
-              .setName("read-channel")
-              .setDescription("Channel to read 9-digit respon attendance codes from")
-              .addChannelTypes(ChannelType.GuildText)
-              .setRequired(true)
-          )
-          .addChannelOption((option) =>
-            option
-              .setName("post-channel")
-              .setDescription("Channel to post submission results to")
-              .addChannelTypes(ChannelType.GuildText)
-              .setRequired(true)
-          )
-      )
-  );
+export const registerCommand = new SlashCommandBuilder()
+  .setName("register")
+  .setDescription("Register your respon session cookies");
+
+export const setChannelCommand = new SlashCommandBuilder()
+  .setName("set-channel")
+  .setDescription("Use this channel for reading attendance codes and posting results")
+  .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
+
+export const commands = [registerCommand, setChannelCommand];
 
 export type CommandDeps = {
   config: AppConfig;
@@ -53,44 +26,21 @@ export type CommandDeps = {
   responClient: ResponClient;
 };
 
-export async function handleResponCommand(
+export async function handleCommand(
   interaction: ChatInputCommandInteraction,
   deps: CommandDeps
 ): Promise<void> {
-  const group = interaction.options.getSubcommandGroup(false);
-  const subcommand = interaction.options.getSubcommand();
-
-  if (group === "channel" && subcommand === "set") {
+  if (interaction.commandName === "set-channel") {
     await handleChannelSet(interaction, deps);
     return;
   }
 
-  if (subcommand === "login") {
+  if (interaction.commandName === "register") {
     await handleLogin(interaction, deps);
     return;
   }
 
-  if (subcommand === "logout") {
-    const deleted = deps.db.deleteUserSession(interaction.user.id);
-    await interaction.reply({
-      ephemeral: true,
-      content: deleted ? "保存済み respon session を削除しました。" : "保存済み respon session はありません。"
-    });
-    return;
-  }
-
-  if (subcommand === "status") {
-    const session = deps.db.getUserSession(interaction.user.id);
-    await interaction.reply({
-      ephemeral: true,
-      content: session
-        ? `respon session は登録済みです。最終確認: ${session.verifiedAt}`
-        : "respon session は未登録です。`/respon login` を実行してください。"
-    });
-    return;
-  }
-
-  await interaction.reply({ ephemeral: true, content: "Unknown respon command." });
+  await interaction.reply({ ephemeral: true, content: "Unknown command." });
 }
 
 async function handleChannelSet(
@@ -105,19 +55,25 @@ async function handleChannelSet(
     return;
   }
 
-  const readChannel = interaction.options.getChannel("read-channel", true);
-  const postChannel = interaction.options.getChannel("post-channel", true);
+  if (!interaction.inGuild() || !interaction.channelId) {
+    await interaction.reply({
+      ephemeral: true,
+      content: "このコマンドは Discord サーバー内のテキストチャンネルで実行してください。"
+    });
+    return;
+  }
+
   deps.db.upsertGuildSettings({
     guildId: interaction.guildId ?? deps.config.discordGuildId,
-    channelId: readChannel.id,
-    outputChannelId: postChannel.id,
+    channelId: interaction.channelId,
+    outputChannelId: interaction.channelId,
     responBaseUrl: deps.config.responBaseUrl,
     responSystemId: deps.config.responSystemId
   });
 
   await interaction.reply({
     ephemeral: true,
-    content: `respon 受付番号の読み取りチャンネルを <#${readChannel.id}>、結果投稿チャンネルを <#${postChannel.id}> に設定しました。`
+    content: `このチャンネル <#${interaction.channelId}> を respon 受付番号の読み取り・結果投稿チャンネルに設定しました。`
   });
 }
 
@@ -137,7 +93,7 @@ async function handleLogin(
     if (!verified) {
       await interaction.followUp({
         ephemeral: true,
-        content: "ログイン済み session を確認できませんでした。もう一度 `/respon login` を実行してください。"
+        content: "ログイン済み session を確認できませんでした。もう一度 `/register` を実行してください。"
       });
       return;
     }
