@@ -57,15 +57,8 @@ export class ResponClient {
           return { status: "reauth_required", reason: blocked };
         }
 
-        const codeInput = await firstVisibleLocator(page, [
-          "input[name='code']",
-          "input#code",
-          "input[placeholder*='9']",
-          "input[aria-label*='9']",
-          "input[type='tel']",
-          "input[type='number']"
-        ]);
-        if (!codeInput) {
+        const codeSubmitted = await submitCodeIfVisible(page, input.attendCode);
+        if (!codeSubmitted) {
           const text = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
           if (/(login|ログイン|unauthorized|認証|relogin)/i.test(text) || page.url().includes("login")) {
             return { status: "reauth_required", reason: "attendance code input was not found on login page" };
@@ -76,20 +69,6 @@ export class ResponClient {
           };
         }
 
-        await codeInput.fill(input.attendCode);
-        await clickFirst(page, [
-          "button[type='submit']",
-          "input[type='submit']",
-          "button:has-text('GO')",
-          "input[value='GO']",
-          "button:has-text('送信')",
-          "button:has-text('提出')",
-          "button:has-text('確認')",
-          "a:has-text('送信')",
-          "a:has-text('提出')",
-          "a:has-text('確認')"
-        ]);
-
         await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
         await page.waitForTimeout(1000);
 
@@ -99,6 +78,12 @@ export class ResponClient {
         }
         await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
         await page.waitForTimeout(1000);
+
+        if (await hasCodeInput(page)) {
+          await submitCodeIfVisible(page, input.attendCode);
+          await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
+          await page.waitForTimeout(1000);
+        }
 
         const confirmButton = await firstVisibleLocator(page, [
           "button:has-text('送信')",
@@ -114,7 +99,7 @@ export class ResponClient {
 
         await page.waitForTimeout(1200);
         const text = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
-        if (/(完了|提出しました|送信しました|受付|submitted|complete)/i.test(text)) {
+        if (/(完了|提出しました|提出済み|送信しました|submitted|complete)/i.test(text)) {
           return { status: "success" };
         }
 
@@ -138,6 +123,50 @@ export class ResponClient {
     });
   }
 
+}
+
+async function hasCodeInput(page: import("playwright").Page): Promise<boolean> {
+  return (await findCodeInput(page)) !== null;
+}
+
+async function submitCodeIfVisible(
+  page: import("playwright").Page,
+  attendCode: string
+): Promise<boolean> {
+  const codeInput = await findCodeInput(page);
+  if (!codeInput) {
+    return false;
+  }
+
+  await codeInput.fill(attendCode);
+  return clickFirst(page, [
+    "input[name='insertdb']",
+    "input[value='GO']",
+    "button[type='submit']",
+    "input[type='submit']",
+    "button:has-text('GO')",
+    "button:has-text('送信')",
+    "button:has-text('提出')",
+    "button:has-text('確認')",
+    "a:has-text('送信')",
+    "a:has-text('提出')",
+    "a:has-text('確認')"
+  ]);
+}
+
+async function findCodeInput(page: import("playwright").Page) {
+  if (await isLoginPage(page)) {
+    return null;
+  }
+
+  return firstVisibleLocator(page, [
+    "input[name='code']",
+    "input#code",
+    "input[placeholder*='9']",
+    "input[aria-label*='9']",
+    "input[type='tel']",
+    "input[type='number']"
+  ]);
 }
 
 async function loginIfNeeded(
