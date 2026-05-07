@@ -22,6 +22,7 @@ export class AppDatabase {
   upsertGuildSettings(input: {
     guildId: string;
     channelId?: string | null;
+    outputChannelId?: string | null;
     responBaseUrl: string;
     responSystemId: string;
   }): void {
@@ -29,11 +30,12 @@ export class AppDatabase {
       .prepare(
         `
         INSERT INTO guild_settings (
-          guild_id, channel_id, respon_base_url, respon_system_id, created_at, updated_at
+          guild_id, channel_id, output_channel_id, respon_base_url, respon_system_id, created_at, updated_at
         )
-        VALUES (@guildId, @channelId, @responBaseUrl, @responSystemId, datetime('now'), datetime('now'))
+        VALUES (@guildId, @channelId, @outputChannelId, @responBaseUrl, @responSystemId, datetime('now'), datetime('now'))
         ON CONFLICT(guild_id) DO UPDATE SET
           channel_id = COALESCE(excluded.channel_id, guild_settings.channel_id),
+          output_channel_id = COALESCE(excluded.output_channel_id, guild_settings.output_channel_id),
           respon_base_url = excluded.respon_base_url,
           respon_system_id = excluded.respon_system_id,
           updated_at = datetime('now')
@@ -42,6 +44,7 @@ export class AppDatabase {
       .run({
         guildId: input.guildId,
         channelId: input.channelId ?? null,
+        outputChannelId: input.outputChannelId ?? null,
         responBaseUrl: input.responBaseUrl,
         responSystemId: input.responSystemId
       });
@@ -102,6 +105,7 @@ export class AppDatabase {
       CREATE TABLE IF NOT EXISTS guild_settings (
         guild_id TEXT PRIMARY KEY,
         channel_id TEXT,
+        output_channel_id TEXT,
         respon_base_url TEXT NOT NULL,
         respon_system_id TEXT NOT NULL,
         created_at TEXT NOT NULL,
@@ -117,12 +121,20 @@ export class AppDatabase {
         updated_at TEXT NOT NULL
       );
     `);
+
+    const columns = this.db
+      .prepare("PRAGMA table_info(guild_settings)")
+      .all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === "output_channel_id")) {
+      this.db.exec("ALTER TABLE guild_settings ADD COLUMN output_channel_id TEXT");
+    }
   }
 }
 
 type GuildSettingsRow = {
   guild_id: string;
   channel_id: string | null;
+  output_channel_id: string | null;
   respon_base_url: string;
   respon_system_id: string;
   created_at: string;
@@ -142,6 +154,7 @@ function mapGuildSettings(row: GuildSettingsRow): GuildSettings {
   return {
     guildId: row.guild_id,
     channelId: row.channel_id,
+    outputChannelId: row.output_channel_id,
     responBaseUrl: row.respon_base_url,
     responSystemId: row.respon_system_id,
     createdAt: row.created_at,

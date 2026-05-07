@@ -39,7 +39,7 @@ npm run start
 
 ## Commands
 
-- `/respon channel set channel:#channel`: 受付番号を監視する専用チャンネルを設定します。
+- `/respon channel set read-channel:#codes post-channel:#results`: 受付番号を読むチャンネルと結果を投稿するチャンネルを設定します。
 - `/respon login`: Bot ホスト上で respon ログイン用ブラウザを開き、成功した session cookie を保存します。
 - `/respon logout`: 保存済み session を削除します。
 - `/respon status`: 登録状態を確認します。

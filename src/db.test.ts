@@ -20,7 +20,8 @@ describe("AppDatabase", () => {
 
     db.upsertGuildSettings({
       guildId: "guild",
-      channelId: "channel",
+      channelId: "read-channel",
+      outputChannelId: "post-channel",
       responBaseUrl: "https://atmnb.tsukuba.ac.jp",
       responSystemId: "tsukuba"
     });
@@ -30,7 +31,8 @@ describe("AppDatabase", () => {
       displayName: "User"
     });
 
-    expect(db.getGuildSettings("guild")?.channelId).toBe("channel");
+    expect(db.getGuildSettings("guild")?.channelId).toBe("read-channel");
+    expect(db.getGuildSettings("guild")?.outputChannelId).toBe("post-channel");
     expect(db.getUserSession("user")?.displayName).toBe("User");
     expect(db.listUserSessions()).toHaveLength(1);
 

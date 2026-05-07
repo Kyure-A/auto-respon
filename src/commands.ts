@@ -29,11 +29,18 @@ export const responCommand = new SlashCommandBuilder()
       .addSubcommand((subcommand) =>
         subcommand
           .setName("set")
-          .setDescription("Set the channel that receives 9-digit respon attendance codes")
+          .setDescription("Set channels for reading codes and posting results")
           .addChannelOption((option) =>
             option
-              .setName("channel")
-              .setDescription("Channel to watch")
+              .setName("read-channel")
+              .setDescription("Channel to read 9-digit respon attendance codes from")
+              .addChannelTypes(ChannelType.GuildText)
+              .setRequired(true)
+          )
+          .addChannelOption((option) =>
+            option
+              .setName("post-channel")
+              .setDescription("Channel to post submission results to")
               .addChannelTypes(ChannelType.GuildText)
               .setRequired(true)
           )
@@ -98,17 +105,19 @@ async function handleChannelSet(
     return;
   }
 
-  const channel = interaction.options.getChannel("channel", true);
+  const readChannel = interaction.options.getChannel("read-channel", true);
+  const postChannel = interaction.options.getChannel("post-channel", true);
   deps.db.upsertGuildSettings({
     guildId: interaction.guildId ?? deps.config.discordGuildId,
-    channelId: channel.id,
+    channelId: readChannel.id,
+    outputChannelId: postChannel.id,
     responBaseUrl: deps.config.responBaseUrl,
     responSystemId: deps.config.responSystemId
   });
 
   await interaction.reply({
     ephemeral: true,
-    content: `respon 受付番号チャンネルを <#${channel.id}> に設定しました。`
+    content: `respon 受付番号の読み取りチャンネルを <#${readChannel.id}>、結果投稿チャンネルを <#${postChannel.id}> に設定しました。`
   });
 }
 

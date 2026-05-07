@@ -17,6 +17,7 @@ export type UserSessionRecord = {
 export type GuildSettings = {
   guildId: string;
   channelId: string | null;
+  outputChannelId: string | null;
   responBaseUrl: string;
   responSystemId: string;
   createdAt: string;

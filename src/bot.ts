@@ -3,6 +3,7 @@ import {
   Events,
   GatewayIntentBits,
   type ChatInputCommandInteraction,
+  type GuildBasedChannel,
   type Message
 } from "discord.js";
 import type { AppConfig } from "./config.js";
@@ -63,7 +64,7 @@ export async function handleMessage(message: Message, deps: BotDeps): Promise<vo
   }
 
   const settings = deps.db.getGuildSettings(message.guildId);
-  if (!settings?.channelId || settings.channelId !== message.channelId) {
+  if (!settings?.channelId || !settings.outputChannelId || settings.channelId !== message.channelId) {
     return;
   }
 
@@ -74,7 +75,9 @@ export async function handleMessage(message: Message, deps: BotDeps): Promise<vo
 
   const sessions = deps.db.listUserSessions();
   if (sessions.length === 0) {
-    await message.reply("登録済み respon session がありません。");
+    await sendToConfiguredChannel(message, settings.outputChannelId, [
+      "登録済み respon session がありません。"
+    ]);
     return;
   }
 
@@ -96,14 +99,7 @@ export async function handleMessage(message: Message, deps: BotDeps): Promise<vo
     }
   });
 
-  const summaries = summarizeResults(results);
-  await message.reply(summaries[0] ?? "respon 提出結果");
-  if (!("send" in message.channel)) {
-    return;
-  }
-  for (const summary of summaries.slice(1)) {
-    await message.channel.send(summary);
-  }
+  await sendToConfiguredChannel(message, settings.outputChannelId, summarizeResults(results));
 }
 
 export function summarizeResults(results: SubmitResult[]): string[] {
@@ -164,6 +160,36 @@ function chunkLines(lines: string[]): string[] {
   }
 
   return chunks;
+}
+
+async function sendToConfiguredChannel(
+  message: Message,
+  channelId: string,
+  contents: string[]
+): Promise<void> {
+  const channel = await resolveSendableChannel(message, channelId);
+  if (!channel) {
+    console.error("configured output channel is not sendable", { channelId });
+    return;
+  }
+
+  for (const content of contents) {
+    await channel.send(content);
+  }
+}
+
+async function resolveSendableChannel(
+  message: Message,
+  channelId: string
+): Promise<(GuildBasedChannel & { send: (content: string) => Promise<unknown> }) | null> {
+  const channel =
+    message.channelId === channelId
+      ? message.channel
+      : await message.client.channels.fetch(channelId).catch(() => null);
+  if (channel && "send" in channel && typeof channel.send === "function") {
+    return channel as GuildBasedChannel & { send: (content: string) => Promise<unknown> };
+  }
+  return null;
 }
 
 function redactError(error: unknown): unknown {

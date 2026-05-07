@@ -14,11 +14,11 @@ describe("handleMessage", () => {
   it("submits a valid attendance code for registered sessions only", async () => {
     const session: StoredSession = { cookies: [], displayName: null };
     const submitAttendCode = vi.fn().mockResolvedValue({ status: "success" });
-    const reply = vi.fn();
+    const send = vi.fn();
     const deps = {
       config,
       db: {
-        getGuildSettings: () => ({ channelId: "target" }),
+        getGuildSettings: () => ({ channelId: "read", outputChannelId: "post" }),
         listUserSessions: () => [
           {
             discordUserId: "user-1",
@@ -36,11 +36,15 @@ describe("handleMessage", () => {
     await handleMessage(
       {
         guildId: "guild",
-        channelId: "target",
+        channelId: "read",
         content: "123456789",
         author: { bot: false },
-        reply,
-        channel: { send: vi.fn() }
+        channel: { send: vi.fn() },
+        client: {
+          channels: {
+            fetch: vi.fn().mockResolvedValue({ send })
+          }
+        }
       } as never,
       deps
     );
@@ -50,8 +54,8 @@ describe("handleMessage", () => {
       session,
       attendCode: "123456789"
     });
-    expect(reply).toHaveBeenCalledWith(expect.stringContaining("成功: 1"));
-    expect(reply).toHaveBeenCalledWith(expect.stringContaining("<@user-1>"));
+    expect(send).toHaveBeenCalledWith(expect.stringContaining("成功: 1"));
+    expect(send).toHaveBeenCalledWith(expect.stringContaining("<@user-1>"));
   });
 
   it("ignores non-target channels and invalid messages", async () => {
@@ -59,7 +63,7 @@ describe("handleMessage", () => {
     const deps = {
       config,
       db: {
-        getGuildSettings: () => ({ channelId: "target" }),
+        getGuildSettings: () => ({ channelId: "target", outputChannelId: "post" }),
         listUserSessions: () => []
       },
       responClient: { submitAttendCode }
@@ -71,7 +75,7 @@ describe("handleMessage", () => {
         channelId: "other",
         content: "123456789",
         author: { bot: false },
-        reply: vi.fn()
+        client: { channels: { fetch: vi.fn() } }
       } as never,
       deps
     );
@@ -81,7 +85,7 @@ describe("handleMessage", () => {
         channelId: "target",
         content: "hello",
         author: { bot: false },
-        reply: vi.fn()
+        client: { channels: { fetch: vi.fn() } }
       } as never,
       deps
     );
