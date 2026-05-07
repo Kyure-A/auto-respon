@@ -96,46 +96,74 @@ export async function handleMessage(message: Message, deps: BotDeps): Promise<vo
     }
   });
 
-  await message.reply(summarizeResults(results));
+  const summaries = summarizeResults(results);
+  await message.reply(summaries[0] ?? "respon 提出結果");
+  if (!("send" in message.channel)) {
+    return;
+  }
+  for (const summary of summaries.slice(1)) {
+    await message.channel.send(summary);
+  }
 }
 
-export function summarizeResults(results: SubmitResult[]): string {
+export function summarizeResults(results: SubmitResult[]): string[] {
   const success = results.filter((result) => result.status === "success");
   const reauth = results.filter((result) => result.status === "reauth_required");
   const unexpected = results.filter((result) => result.status === "unexpected_page");
   const failed = results.filter((result) => result.status === "failed");
 
-  return [
+  return chunkLines([
     "respon 提出結果",
-    formatResultGroup("成功", success),
-    formatResultGroup("再ログイン必要", reauth),
-    formatResultGroup("想定外の画面", unexpected),
-    formatResultGroup("失敗", failed)
-  ].join("\n");
+    ...formatResultGroup("成功", success),
+    ...formatResultGroup("再ログイン必要", reauth),
+    ...formatResultGroup("想定外の画面", unexpected),
+    ...formatResultGroup("失敗", failed)
+  ]);
 }
 
-function formatResultGroup(label: string, results: SubmitResult[]): string {
+function formatResultGroup(label: string, results: SubmitResult[]): string[] {
   if (results.length === 0) {
-    return `${label}: 0`;
+    return [`${label}: 0`];
   }
 
   const mentions = results.map((result) => `<@${result.discordUserId}>`);
-  const maxLineLength = 450;
-  const visible: string[] = [];
-  let currentLength = `${label}: ${results.length} `.length;
+  const lines: string[] = [];
+  let currentLine = `${label}: ${results.length}`;
 
   for (const mention of mentions) {
-    const nextLength = currentLength + mention.length + (visible.length > 0 ? 2 : 0);
-    if (nextLength > maxLineLength) {
-      break;
+    const separator = currentLine.endsWith(`${results.length}`) ? " " : ", ";
+    const nextLine = `${currentLine}${separator}${mention}`;
+    if (nextLine.length > 1800) {
+      lines.push(currentLine);
+      currentLine = `${label}: ${results.length} ${mention}`;
+    } else {
+      currentLine = nextLine;
     }
-    visible.push(mention);
-    currentLength = nextLength;
   }
 
-  const omitted = mentions.length - visible.length;
-  const suffix = omitted > 0 ? ` 他 ${omitted} 名` : "";
-  return `${label}: ${results.length} ${visible.join(", ")}${suffix}`;
+  lines.push(currentLine);
+  return lines;
+}
+
+function chunkLines(lines: string[]): string[] {
+  const chunks: string[] = [];
+  let current = "";
+
+  for (const line of lines) {
+    const next = current.length === 0 ? line : `${current}\n${line}`;
+    if (next.length > 1900) {
+      chunks.push(current);
+      current = line;
+    } else {
+      current = next;
+    }
+  }
+
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+
+  return chunks;
 }
 
 function redactError(error: unknown): unknown {

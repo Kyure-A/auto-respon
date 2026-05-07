@@ -39,7 +39,8 @@ describe("handleMessage", () => {
         channelId: "target",
         content: "123456789",
         author: { bot: false },
-        reply
+        reply,
+        channel: { send: vi.fn() }
       } as never,
       deps
     );
@@ -98,7 +99,7 @@ describe("summarizeResults", () => {
         { discordUserId: "unexpected-user", status: "unexpected_page" },
         { discordUserId: "failed-user", status: "failed" }
       ])
-    ).toBe(
+    ).toEqual([
       [
         "respon 提出結果",
         "成功: 1 <@success-user>",
@@ -106,6 +107,22 @@ describe("summarizeResults", () => {
         "想定外の画面: 1 <@unexpected-user>",
         "失敗: 1 <@failed-user>"
       ].join("\n")
-    );
+    ]);
+  });
+
+  it("does not omit users when the mention list is long", () => {
+    const users = Array.from({ length: 300 }, (_, index) => ({
+      discordUserId: `user-${index}`,
+      status: "success" as const
+    }));
+
+    const summaries = summarizeResults(users);
+    const joined = summaries.join("\n");
+
+    expect(joined).not.toContain("他");
+    for (const user of users) {
+      expect(joined).toContain(`<@${user.discordUserId}>`);
+    }
+    expect(summaries.length).toBeGreaterThan(1);
   });
 });
