@@ -137,44 +137,11 @@ async function loginIfNeeded(
   if (!passwordVisible && !(await isLoginPage(page))) {
     return null;
   }
-  if (!passwordVisible) {
-    return withPageExcerpt("login page was shown but password input was not found", await pageText(page));
-  }
-
-  const userInput = await firstVisibleLocator(page, [
-    "input[name='username']",
-    "input[name='user']",
-    "input[name='userid']",
-    "input[name='USERID']",
-    "input[name='j_user']",
-    "input[name='j_username']",
-    "input[name='loginfmt']",
-    "input[id*='user' i]",
-    "input[id*='login' i]",
-    "input[type='email']",
-    "input[type='text']"
-  ]);
-  if (!userInput) {
-    return withPageExcerpt("login page was shown but user ID input was not found", await pageText(page));
-  }
-
-  await userInput.fill(credential.userId);
-  await passwordInput.fill(credential.password);
-  const clicked = await clickFirst(page, [
-    "button[type='submit']",
-    "input[type='submit']",
-    "button[name='submit']",
-    "input[name='submit']",
-    "button:has-text('Login')",
-    "button:has-text('ログイン')",
-    "input[value='Login']",
-    "input[value='LOGIN']",
-    "input[value='login']",
-    "input[value='ログイン']",
-    "button"
-  ]);
-  if (!clicked) {
-    return withPageExcerpt("login page was shown but login button was not found", await pageText(page));
+  const submitted = passwordVisible
+    ? await submitLoginWithLocators(page, credential)
+    : await submitLoginWithDom(page, credential);
+  if (!submitted && !(await submitLoginWithDom(page, credential))) {
+    return withPageExcerpt("login page was shown but login form could not be submitted", await pageText(page));
   }
 
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
@@ -189,6 +156,101 @@ async function loginIfNeeded(
   }
 
   return null;
+}
+
+async function submitLoginWithLocators(
+  page: import("playwright").Page,
+  credential: StoredCredential
+): Promise<boolean> {
+  const passwordInput = page.locator("input[type='password']").first();
+  const userInput = await firstVisibleLocator(page, [
+    "input[name='username']",
+    "input[name='user']",
+    "input[name='userid']",
+    "input[name='USERID']",
+    "input[name='j_user']",
+    "input[name='j_username']",
+    "input[name='loginfmt']",
+    "input[id*='user' i]",
+    "input[id*='login' i]",
+    "input[type='email']",
+    "input[type='text']"
+  ]);
+  if (!userInput || !(await passwordInput.isVisible({ timeout: 1000 }).catch(() => false))) {
+    return false;
+  }
+
+  await userInput.fill(credential.userId);
+  await passwordInput.fill(credential.password);
+  if (
+    await clickFirst(page, [
+      "button[type='submit']",
+      "input[type='submit']",
+      "button[name='submit']",
+      "input[name='submit']",
+      "button:has-text('Login')",
+      "button:has-text('ログイン')",
+      "input[value='Login']",
+      "input[value='LOGIN']",
+      "input[value='login']",
+      "input[value='ログイン']",
+      "button"
+    ])
+  ) {
+    return true;
+  }
+
+  await passwordInput.press("Enter");
+  return true;
+}
+
+async function submitLoginWithDom(
+  page: import("playwright").Page,
+  credential: StoredCredential
+): Promise<boolean> {
+  return page.evaluate(
+    ({ userId, password }) => {
+      const passwordInput = document.querySelector<HTMLInputElement>("input[type='password']");
+      if (!passwordInput) {
+        return false;
+      }
+
+      const form = passwordInput.closest("form");
+      const inputs = Array.from(
+        (form ?? document).querySelectorAll<HTMLInputElement>("input")
+      );
+      const userInput =
+        inputs.find((input) => /user|login|id/i.test(`${input.name} ${input.id}`)) ??
+        inputs.find((input) => ["text", "email", ""].includes(input.type));
+      if (!userInput) {
+        return false;
+      }
+
+      userInput.value = userId;
+      userInput.dispatchEvent(new Event("input", { bubbles: true }));
+      userInput.dispatchEvent(new Event("change", { bubbles: true }));
+      passwordInput.value = password;
+      passwordInput.dispatchEvent(new Event("input", { bubbles: true }));
+      passwordInput.dispatchEvent(new Event("change", { bubbles: true }));
+
+      const submit =
+        (form ?? document).querySelector<HTMLElement>(
+          "button[type='submit'], input[type='submit'], button, input[value='Login'], input[value='LOGIN']"
+        );
+      if (submit) {
+        submit.click();
+        return true;
+      }
+
+      if (form) {
+        form.requestSubmit();
+        return true;
+      }
+
+      return false;
+    },
+    { userId: credential.userId, password: credential.password }
+  );
 }
 
 async function isLoginPage(page: import("playwright").Page): Promise<boolean> {
