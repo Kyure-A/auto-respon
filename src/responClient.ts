@@ -1,0 +1,210 @@
+import { chromium, type Browser, type BrowserContext, type Cookie } from "playwright";
+import type { AppConfig } from "./config.js";
+import type { StoredSession, SubmitStatus } from "./types.js";
+
+export type ResponSubmitInput = {
+  discordUserId: string;
+  session: StoredSession;
+  attendCode: string;
+};
+
+export type ResponSubmitOutput = {
+  status: SubmitStatus;
+  reason?: string;
+};
+
+export type ManualLoginOutput = {
+  session: StoredSession;
+};
+
+export class ResponClient {
+  constructor(private readonly config: AppConfig) {}
+
+  async manualLogin(): Promise<ManualLoginOutput> {
+    const browser = await chromium.launch({ headless: this.config.playwrightHeadless });
+    const context = await browser.newContext();
+
+    try {
+      const page = await context.newPage();
+      await page.goto(this.config.responAttendUrl, { waitUntil: "domcontentloaded" });
+      await page.goto(`${this.config.responBaseUrl}/ct/attend/pc`, {
+        waitUntil: "domcontentloaded"
+      });
+
+      await page.waitForFunction(
+        async () => {
+          const response = await fetch("/api/authcheck", { credentials: "include" });
+          const json = await response.json();
+          return json.status === "ok";
+        },
+        undefined,
+        { timeout: this.config.responLoginTimeoutMs }
+      );
+
+      const displayName = await extractDisplayName(page);
+      return {
+        session: {
+          cookies: await context.cookies(this.config.responBaseUrl),
+          displayName
+        }
+      };
+    } finally {
+      await browser.close();
+    }
+  }
+
+  async verifySession(session: StoredSession): Promise<boolean> {
+    const browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext();
+
+    try {
+      await addCookies(context, session.cookies);
+      const page = await context.newPage();
+      await page.goto(this.config.responAttendUrl, { waitUntil: "domcontentloaded" });
+      return await page.evaluate(async () => {
+        const response = await fetch("/api/authcheck", { credentials: "include" });
+        const json = await response.json();
+        return json.status === "ok";
+      });
+    } catch {
+      return false;
+    } finally {
+      await browser.close();
+    }
+  }
+
+  async submitAttendCode(input: ResponSubmitInput): Promise<ResponSubmitOutput> {
+    return withBrowser(async (browser) => {
+      const context = await browser.newContext();
+      await addCookies(context, input.session.cookies);
+      const page = await context.newPage();
+
+      try {
+        await page.goto(this.config.responAttendUrl, { waitUntil: "domcontentloaded" });
+
+        const authenticated = await page.evaluate(async () => {
+          const response = await fetch("/api/authcheck", { credentials: "include" });
+          const json = await response.json();
+          return json.status === "ok";
+        });
+
+        if (!authenticated) {
+          return { status: "reauth_required", reason: "respon session is not authenticated" };
+        }
+
+        const blocked = await detectManualBarrier(page);
+        if (blocked) {
+          return { status: "reauth_required", reason: blocked };
+        }
+
+        const codeInput = await firstVisibleLocator(page, [
+          "input[name='code']",
+          "input#code",
+          "input[type='tel']",
+          "input[type='number']",
+          "input[type='text']"
+        ]);
+        if (!codeInput) {
+          return { status: "unexpected_page", reason: "attendance code input was not found" };
+        }
+
+        await codeInput.fill(input.attendCode);
+        await clickFirst(page, [
+          "button[type='submit']",
+          "input[type='submit']",
+          "button:has-text('送信')",
+          "button:has-text('提出')",
+          "button:has-text('確認')",
+          "a:has-text('送信')",
+          "a:has-text('提出')",
+          "a:has-text('確認')"
+        ]);
+
+        await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
+
+        const confirmButton = await firstVisibleLocator(page, [
+          "button:has-text('送信')",
+          "button:has-text('提出')",
+          "button:has-text('登録')",
+          "input[type='submit']",
+          "a:has-text('送信')",
+          "a:has-text('提出')"
+        ]);
+        if (confirmButton) {
+          await confirmButton.click();
+        }
+
+        await page.waitForTimeout(1200);
+        const text = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
+        if (/(完了|提出しました|送信しました|受付|submitted|complete)/i.test(text)) {
+          return { status: "success" };
+        }
+
+        const lateBarrier = await detectManualBarrier(page);
+        if (lateBarrier) {
+          return { status: "reauth_required", reason: lateBarrier };
+        }
+
+        return { status: "unexpected_page", reason: "completion message was not detected" };
+      } catch (error) {
+        return {
+          status: "failed",
+          reason: error instanceof Error ? error.message : "unknown respon submission error"
+        };
+      } finally {
+        await context.close();
+      }
+    });
+  }
+}
+
+async function withBrowser<T>(callback: (browser: Browser) => Promise<T>): Promise<T> {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    return await callback(browser);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function addCookies(context: BrowserContext, cookies: Cookie[]): Promise<void> {
+  if (cookies.length === 0) {
+    return;
+  }
+  await context.addCookies(cookies);
+}
+
+async function extractDisplayName(page: { evaluate: <T>(fn: () => T | Promise<T>) => Promise<T> }) {
+  return page.evaluate(() => {
+    const body = document.body.innerText;
+    const match = body.match(/(?:氏名|名前|Name)[:：]\s*(.+)/);
+    return match?.[1]?.trim() ?? null;
+  });
+}
+
+async function firstVisibleLocator(page: import("playwright").Page, selectors: string[]) {
+  for (const selector of selectors) {
+    const locator = page.locator(selector).first();
+    if (await locator.isVisible({ timeout: 1000 }).catch(() => false)) {
+      return locator;
+    }
+  }
+  return null;
+}
+
+async function clickFirst(page: import("playwright").Page, selectors: string[]): Promise<boolean> {
+  const locator = await firstVisibleLocator(page, selectors);
+  if (!locator) {
+    return false;
+  }
+  await locator.click();
+  return true;
+}
+
+async function detectManualBarrier(page: import("playwright").Page): Promise<string | null> {
+  const text = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
+  if (/(captcha|recaptcha|認証コード|二段階|2段階|多要素|MFA|位置情報|location)/i.test(text)) {
+    return "manual verification barrier was detected";
+  }
+  return null;
+}
