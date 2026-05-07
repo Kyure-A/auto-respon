@@ -196,13 +196,25 @@ function withPageExcerpt(reason: string, text: string): string {
   return excerpt ? `${reason}\n画面メッセージ:\n${excerpt}` : reason;
 }
 
-function sanitizePageText(text: string): string {
+export function sanitizePageText(text: string): string {
   return text
     .split("\n")
     .map((line) => line.trim())
+    .filter((line) => !isBoilerplateLine(line))
     .filter(Boolean)
     .join("\n")
     .slice(0, 500);
+}
+
+function isBoilerplateLine(line: string): boolean {
+  return [
+    /^筑波大学$/,
+    /^English\s*\|\s*スマホ$/,
+    /^アプリ未設定の方は$/,
+    /^アプリに設定するサーバは$/,
+    /^https:\/\/atmnb\.tsukuba\.ac\.jp\/?$/,
+    /^©\s*\d{4}\s+respon, Inc\. All rights reserved\.$/
+  ].some((pattern) => pattern.test(line));
 }
 
 async function withBrowser<T>(callback: (browser: Browser) => Promise<T>): Promise<T> {
