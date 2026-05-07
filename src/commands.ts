@@ -81,7 +81,14 @@ export async function handleRegisterModal(
     await interaction.reply({
       ephemeral: true,
       content:
-        "この SESSION cookie は respon で認証済みとして確認できませんでした。ブラウザで respon にログインし直してから、最新の SESSION value を貼ってください。"
+        [
+          "この SESSION cookie は respon で認証済みとして確認できませんでした。",
+          "確認してください:",
+          "1. `https://atmnb.tsukuba.ac.jp/attend/tsukuba` にログイン済みのブラウザから取得した値か",
+          "2. Cookie 名が `SESSION` の行か",
+          "3. `Value` だけ、または `SESSION:\"...\"` の形式で貼っているか",
+          "4. コピー後にログアウト・再ログインしていないか"
+        ].join("\n")
     });
     return;
   }

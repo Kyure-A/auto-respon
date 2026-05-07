@@ -54,16 +54,10 @@ export class ResponClient {
   }
 
   async verifySession(session: StoredSession): Promise<boolean> {
-    const browser = await chromium.launch({ headless: true });
-    const context = await browser.newContext();
-
     try {
-      await addCookies(context, session.cookies);
-      return await this.authcheck(context);
+      return await this.authcheck(session);
     } catch {
       return false;
-    } finally {
-      await browser.close();
     }
   }
 
@@ -74,7 +68,7 @@ export class ResponClient {
       const page = await context.newPage();
 
       try {
-        if (!(await this.authcheck(context))) {
+        if (!(await this.authcheck(input.session))) {
           return { status: "reauth_required", reason: "respon session is not authenticated" };
         }
 
@@ -145,9 +139,18 @@ export class ResponClient {
     });
   }
 
-  private async authcheck(context: BrowserContext): Promise<boolean> {
-    const response = await context.request.get(`${this.config.responBaseUrl}/api/authcheck`);
-    if (!response.ok()) {
+  private async authcheck(session: StoredSession): Promise<boolean> {
+    const cookieHeader = session.cookies
+      .map((cookie) => `${cookie.name}=${cookie.value}`)
+      .join("; ");
+    const response = await fetch(`${this.config.responBaseUrl}/api/authcheck`, {
+      headers: {
+        cookie: cookieHeader,
+        accept: "application/json"
+      },
+      redirect: "manual"
+    });
+    if (!response.ok) {
       return false;
     }
     const json = await response.json();
