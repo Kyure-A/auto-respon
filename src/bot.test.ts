@@ -92,6 +92,62 @@ describe("handleMessage", () => {
 
     expect(submitAttendCode).not.toHaveBeenCalled();
   });
+
+  it("sends unexpected-page details to the affected user by DM", async () => {
+    const session: StoredSession = { cookies: [], displayName: null };
+    const submitAttendCode = vi.fn().mockResolvedValue({
+      status: "unexpected_page",
+      reason: "completion message was not detected"
+    });
+    const channelSend = vi.fn();
+    const userSend = vi.fn();
+    const deps = {
+      config,
+      db: {
+        getGuildSettings: () => ({ channelId: "read", outputChannelId: "post" }),
+        listUserSessions: () => [
+          {
+            discordUserId: "user-1",
+            encryptedSession: encryptJson(session, config.encryptionKey),
+            displayName: null,
+            verifiedAt: "now",
+            createdAt: "now",
+            updatedAt: "now"
+          }
+        ]
+      },
+      responClient: { submitAttendCode }
+    } as unknown as BotDeps;
+
+    await handleMessage(
+      {
+        guildId: "guild",
+        channelId: "read",
+        content: "000000000",
+        author: { bot: false },
+        channel: { send: vi.fn() },
+        client: {
+          channels: {
+            fetch: vi.fn().mockResolvedValue({ send: channelSend })
+          },
+          users: {
+            fetch: vi.fn().mockResolvedValue({ send: userSend })
+          }
+        }
+      } as never,
+      deps
+    );
+
+    expect(channelSend).toHaveBeenCalledWith(expect.stringContaining("想定外の画面: 1"));
+    expect(userSend).toHaveBeenCalledWith(
+      [
+        "respon 提出で想定外の画面になりました。",
+        "受付番号: 000000000",
+        "理由: completion message was not detected",
+        "無効な受付番号、respon 側のエラー表示、または画面構成の違いの可能性があります。"
+      ].join("\n")
+    );
+  });
 });
 
 describe("summarizeResults", () => {

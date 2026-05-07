@@ -120,6 +120,7 @@ export async function handleMessage(message: Message, deps: BotDeps): Promise<vo
   });
 
   await sendToConfiguredChannel(message, settings.outputChannelId, summarizeResults(results));
+  await notifyUnexpectedResults(message, attendCode, results);
 }
 
 export function summarizeResults(results: SubmitResult[]): string[] {
@@ -210,6 +211,33 @@ async function resolveSendableChannel(
     return channel as GuildBasedChannel & { send: (content: string) => Promise<unknown> };
   }
   return null;
+}
+
+async function notifyUnexpectedResults(
+  message: Message,
+  attendCode: string,
+  results: SubmitResult[]
+): Promise<void> {
+  const unexpectedResults = results.filter((result) => result.status === "unexpected_page");
+  for (const result of unexpectedResults) {
+    const reason = result.reason ?? "詳細な理由は取得できませんでした。";
+    const content = [
+      "respon 提出で想定外の画面になりました。",
+      `受付番号: ${attendCode}`,
+      `理由: ${reason}`,
+      "無効な受付番号、respon 側のエラー表示、または画面構成の違いの可能性があります。"
+    ].join("\n");
+
+    try {
+      const user = await message.client.users.fetch(result.discordUserId);
+      await user.send(content);
+    } catch (error) {
+      console.error("failed to send unexpected-page DM", {
+        discordUserId: result.discordUserId,
+        error: redactError(error)
+      });
+    }
+  }
 }
 
 function redactError(error: unknown): unknown {
