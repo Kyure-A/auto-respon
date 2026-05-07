@@ -1,7 +1,12 @@
 import {
+  ActionRowBuilder,
+  ModalBuilder,
   PermissionFlagsBits,
   SlashCommandBuilder,
-  type ChatInputCommandInteraction
+  TextInputBuilder,
+  TextInputStyle,
+  type ChatInputCommandInteraction,
+  type ModalSubmitInteraction
 } from "discord.js";
 import type { AppConfig } from "./config.js";
 import { decryptJson, encryptJson } from "./crypto.js";
@@ -9,9 +14,12 @@ import type { AppDatabase } from "./db.js";
 import { ResponClient } from "./responClient.js";
 import type { StoredSession } from "./types.js";
 
+export const REGISTER_MODAL_ID = "register-session-cookie";
+const SESSION_COOKIE_INPUT_ID = "session-cookie-value";
+
 export const registerCommand = new SlashCommandBuilder()
   .setName("register")
-  .setDescription("Register your respon session cookies");
+  .setDescription("Register your respon SESSION cookie");
 
 export const setChannelCommand = new SlashCommandBuilder()
   .setName("set-channel")
@@ -40,7 +48,7 @@ export async function handleCommand(
   }
 
   if (interaction.commandName === "register") {
-    await handleLogin(interaction, deps);
+    await showRegisterModal(interaction, deps);
     return;
   }
 
@@ -50,6 +58,39 @@ export async function handleCommand(
   }
 
   await interaction.reply({ ephemeral: true, content: "Unknown command." });
+}
+
+export async function handleRegisterModal(
+  interaction: ModalSubmitInteraction,
+  deps: CommandDeps
+): Promise<void> {
+  const cookieValue = parseSessionCookieValue(
+    interaction.fields.getTextInputValue(SESSION_COOKIE_INPUT_ID)
+  );
+  if (!cookieValue) {
+    await interaction.reply({
+      ephemeral: true,
+      content: "SESSION cookie value を読み取れませんでした。`SESSION=...` または value のみを貼ってください。"
+    });
+    return;
+  }
+
+  const session = createStoredSessionFromCookie(cookieValue, deps.config);
+  const verified = await deps.responClient.verifySession(session);
+  if (!verified) {
+    await interaction.reply({
+      ephemeral: true,
+      content:
+        "この SESSION cookie は respon で認証済みとして確認できませんでした。ブラウザで respon にログインし直してから、最新の SESSION value を貼ってください。"
+    });
+    return;
+  }
+
+  saveStoredSession(interaction.user.id, session, deps);
+  await interaction.reply({
+    ephemeral: true,
+    content: "respon SESSION cookie を保存しました。"
+  });
 }
 
 async function handleChannelSet(
@@ -108,38 +149,26 @@ async function handleStatus(
   });
 }
 
-async function handleLogin(
+async function showRegisterModal(
   interaction: ChatInputCommandInteraction,
   deps: CommandDeps
 ): Promise<void> {
-  await interaction.reply({
-    ephemeral: true,
-    content:
-      "Bot ホスト上で respon ログイン用ブラウザを開きます。ログイン完了までこの処理を待機します。"
-  });
+  const origin = new URL(deps.config.responBaseUrl).host;
+  const modal = new ModalBuilder()
+    .setCustomId(REGISTER_MODAL_ID)
+    .setTitle("respon SESSION cookie 登録")
+    .addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId(SESSION_COOKIE_INPUT_ID)
+          .setLabel("SESSION の Value を貼り付け")
+          .setStyle(TextInputStyle.Paragraph)
+          .setRequired(true)
+          .setPlaceholder(`DevTools > Application > Cookies > ${origin} > SESSION`)
+      )
+    );
 
-  try {
-    const result = await deps.responClient.manualLogin();
-    const verified = await deps.responClient.verifySession(result.session);
-    if (!verified) {
-      await interaction.followUp({
-        ephemeral: true,
-        content: "ログイン済み session を確認できませんでした。もう一度 `/register` を実行してください。"
-      });
-      return;
-    }
-
-    saveStoredSession(interaction.user.id, result.session, deps);
-    await interaction.followUp({
-      ephemeral: true,
-      content: "respon session を保存しました。"
-    });
-  } catch (error) {
-    await interaction.followUp({
-      ephemeral: true,
-      content: `respon login に失敗しました: ${error instanceof Error ? error.message : "unknown error"}`
-    });
-  }
+  await interaction.showModal(modal);
 }
 
 function saveStoredSession(discordUserId: string, session: StoredSession, deps: CommandDeps): void {
@@ -152,4 +181,32 @@ function saveStoredSession(discordUserId: string, session: StoredSession, deps: 
 
 export function loadStoredSession(encryptedSession: string, config: AppConfig): StoredSession {
   return decryptJson<StoredSession>(encryptedSession, config.encryptionKey);
+}
+
+export function parseSessionCookieValue(input: string): string | null {
+  const trimmed = input.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+
+  const pairMatch = trimmed.match(/(?:^|;\s*)SESSION=([^;\s]+)/);
+  return pairMatch?.[1] ?? trimmed;
+}
+
+function createStoredSessionFromCookie(cookieValue: string, config: AppConfig): StoredSession {
+  return {
+    cookies: [
+      {
+        name: "SESSION",
+        value: cookieValue,
+        domain: new URL(config.responBaseUrl).hostname,
+        path: "/",
+        expires: -1,
+        httpOnly: true,
+        secure: true,
+        sameSite: "Lax"
+      }
+    ],
+    displayName: null
+  };
 }

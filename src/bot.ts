@@ -7,7 +7,12 @@ import {
   type Message
 } from "discord.js";
 import type { AppConfig } from "./config.js";
-import { handleCommand, loadStoredSession } from "./commands.js";
+import {
+  handleCommand,
+  handleRegisterModal,
+  loadStoredSession,
+  REGISTER_MODAL_ID
+} from "./commands.js";
 import type { AppDatabase } from "./db.js";
 import { ResponClient } from "./responClient.js";
 import { mapWithConcurrency } from "./submissionQueue.js";
@@ -35,6 +40,18 @@ export function createBot(deps: BotDeps): Client {
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
+    if (interaction.isModalSubmit() && interaction.customId === REGISTER_MODAL_ID) {
+      await handleRegisterModal(interaction, deps).catch(async (error) => {
+        console.error("register modal failed", redactError(error));
+        if (interaction.replied || interaction.deferred) {
+          await interaction.followUp({ ephemeral: true, content: "登録処理に失敗しました。" });
+          return;
+        }
+        await interaction.reply({ ephemeral: true, content: "登録処理に失敗しました。" });
+      });
+      return;
+    }
+
     if (
       !interaction.isChatInputCommand() ||
       !["register", "set-channel", "status"].includes(interaction.commandName)

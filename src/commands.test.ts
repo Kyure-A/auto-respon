@@ -1,11 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
-import { handleCommand, type CommandDeps } from "./commands.js";
+import {
+  handleCommand,
+  handleRegisterModal,
+  parseSessionCookieValue,
+  type CommandDeps
+} from "./commands.js";
 import type { AppConfig } from "./config.js";
+import { decryptJson } from "./crypto.js";
+import type { StoredSession } from "./types.js";
 
 const config = {
   discordGuildId: "guild",
   responBaseUrl: "https://atmnb.tsukuba.ac.jp",
-  responSystemId: "tsukuba"
+  responSystemId: "tsukuba",
+  encryptionKey: "secret"
 } as AppConfig;
 
 describe("handleCommand", () => {
@@ -41,6 +49,24 @@ describe("handleCommand", () => {
       content:
         "このチャンネル <#current-channel> を respon 受付番号の読み取り・結果投稿チャンネルに設定しました。"
     });
+  });
+
+  it("opens a modal for register", async () => {
+    const showModal = vi.fn();
+
+    await handleCommand(
+      {
+        commandName: "register",
+        showModal
+      } as never,
+      {
+        config,
+        db: {},
+        responClient: {}
+      } as unknown as CommandDeps
+    );
+
+    expect(showModal).toHaveBeenCalledOnce();
   });
 
   it("shows registration and channel status", async () => {
@@ -85,5 +111,60 @@ describe("handleCommand", () => {
         "読み取り/投稿チャンネル: <#channel>"
       ].join("\n")
     });
+  });
+});
+
+describe("handleRegisterModal", () => {
+  it("verifies and stores a pasted SESSION cookie value", async () => {
+    const verifySession = vi.fn().mockResolvedValue(true);
+    const saveUserSession = vi.fn();
+    const reply = vi.fn();
+
+    await handleRegisterModal(
+      {
+        user: { id: "user" },
+        fields: { getTextInputValue: vi.fn().mockReturnValue("SESSION=session-value") },
+        reply
+      } as never,
+      {
+        config,
+        db: { saveUserSession },
+        responClient: { verifySession }
+      } as unknown as CommandDeps
+    );
+
+    expect(verifySession).toHaveBeenCalledWith({
+      cookies: [
+        {
+          name: "SESSION",
+          value: "session-value",
+          domain: "atmnb.tsukuba.ac.jp",
+          path: "/",
+          expires: -1,
+          httpOnly: true,
+          secure: true,
+          sameSite: "Lax"
+        }
+      ],
+      displayName: null
+    });
+    const saved = saveUserSession.mock.calls[0][0];
+    expect(saved.discordUserId).toBe("user");
+    expect(
+      decryptJson<StoredSession>(saved.encryptedSession, config.encryptionKey).cookies[0]?.value
+    ).toBe("session-value");
+    expect(reply).toHaveBeenCalledWith({
+      ephemeral: true,
+      content: "respon SESSION cookie を保存しました。"
+    });
+  });
+});
+
+describe("parseSessionCookieValue", () => {
+  it("accepts either a raw value or a SESSION pair", () => {
+    expect(parseSessionCookieValue("raw-value")).toBe("raw-value");
+    expect(parseSessionCookieValue("SESSION=pair-value")).toBe("pair-value");
+    expect(parseSessionCookieValue("foo=bar; SESSION=pair-value; baz=qux")).toBe("pair-value");
+    expect(parseSessionCookieValue("   ")).toBeNull();
   });
 });
