@@ -181,4 +181,23 @@ describe("parseCookieInput", () => {
       { name: "baz", value: "qux" }
     ]);
   });
+
+  it("accepts Firefox copied request header JSON", () => {
+    expect(
+      parseCookieInput(
+        JSON.stringify({
+          requestHeaders: {
+            headers: [
+              { name: "Accept", value: "text/html" },
+              { name: "Cookie", value: "bahamatoken=token; manabaurl=url; SESSION=session" }
+            ]
+          }
+        })
+      )
+    ).toEqual([
+      { name: "bahamatoken", value: "token" },
+      { name: "manabaurl", value: "url" },
+      { name: "SESSION", value: "session" }
+    ]);
+  });
 });

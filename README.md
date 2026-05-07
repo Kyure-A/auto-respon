@@ -51,7 +51,7 @@ npm run start
 4. うまくいかない場合は Network タブで `/api/authcheck` を開き、Request Headers の `Cookie` header 全体をコピーする。
 5. Discord で `/register` を実行し、modal に貼り付ける。
 
-`Cookie: ...`、`SESSION=...`、`SESSION: "..."`、value だけのどれでも受け付けます。
+`Cookie: ...`、Firefox の request headers JSON、`SESSION=...`、`SESSION: "..."`、value だけのどれでも受け付けます。
 
 ## Notes
 

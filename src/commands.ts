@@ -214,6 +214,11 @@ export function parseCookieInput(input: string): Array<{ name: string; value: st
     return [];
   }
 
+  const jsonCookieHeader = extractCookieHeaderFromJson(trimmed);
+  if (jsonCookieHeader) {
+    return parseCookieInput(jsonCookieHeader);
+  }
+
   const withoutCookieLabel = trimmed.replace(/^Cookie:\s*/i, "");
   if (withoutCookieLabel.includes("=") && withoutCookieLabel.includes(";")) {
     return withoutCookieLabel
@@ -233,6 +238,53 @@ export function parseCookieInput(input: string): Array<{ name: string; value: st
   }
 
   return [{ name: "SESSION", value: withoutCookieLabel.replace(/^["']|["']$/g, "") }];
+}
+
+function extractCookieHeaderFromJson(input: string): string | null {
+  if (!input.startsWith("{")) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(input) as unknown;
+    const headers = findHeaderArray(parsed);
+    const cookieHeader = headers?.find(
+      (header) => header.name.toLowerCase() === "cookie"
+    );
+    return cookieHeader?.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function findHeaderArray(value: unknown): Array<{ name: string; value: string }> | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+
+  const object = value as Record<string, unknown>;
+  if (Array.isArray(object.headers) && isHeaderArray(object.headers)) {
+    return object.headers;
+  }
+
+  for (const nested of Object.values(object)) {
+    const headers = findHeaderArray(nested);
+    if (headers) {
+      return headers;
+    }
+  }
+
+  return null;
+}
+
+function isHeaderArray(value: unknown[]): value is Array<{ name: string; value: string }> {
+  return value.every(
+    (item) =>
+      item !== null &&
+      typeof item === "object" &&
+      typeof (item as Record<string, unknown>).name === "string" &&
+      typeof (item as Record<string, unknown>).value === "string"
+  );
 }
 
 function parseCookiePair(input: string): { name: string; value: string } | null {
