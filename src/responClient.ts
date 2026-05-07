@@ -17,6 +17,13 @@ export type ManualLoginOutput = {
   session: StoredSession;
 };
 
+export type SessionCheckResult = {
+  ok: boolean;
+  httpStatus?: number;
+  responStatus?: string;
+  reason?: string;
+};
+
 export class ResponClient {
   constructor(private readonly config: AppConfig) {}
 
@@ -54,10 +61,17 @@ export class ResponClient {
   }
 
   async verifySession(session: StoredSession): Promise<boolean> {
+    return (await this.checkSession(session)).ok;
+  }
+
+  async checkSession(session: StoredSession): Promise<SessionCheckResult> {
     try {
       return await this.authcheck(session);
-    } catch {
-      return false;
+    } catch (error) {
+      return {
+        ok: false,
+        reason: error instanceof Error ? error.message : "unknown authcheck error"
+      };
     }
   }
 
@@ -68,8 +82,12 @@ export class ResponClient {
       const page = await context.newPage();
 
       try {
-        if (!(await this.authcheck(input.session))) {
-          return { status: "reauth_required", reason: "respon session is not authenticated" };
+        const authcheck = await this.authcheck(input.session);
+        if (!authcheck.ok) {
+          return {
+            status: "reauth_required",
+            reason: authcheck.reason ?? "respon session is not authenticated"
+          };
         }
 
         await page.goto(this.config.responAttendUrl, { waitUntil: "domcontentloaded" });
@@ -139,7 +157,7 @@ export class ResponClient {
     });
   }
 
-  private async authcheck(session: StoredSession): Promise<boolean> {
+  private async authcheck(session: StoredSession): Promise<SessionCheckResult> {
     const cookieHeader = session.cookies
       .map((cookie) => `${cookie.name}=${cookie.value}`)
       .join("; ");
@@ -151,10 +169,19 @@ export class ResponClient {
       redirect: "manual"
     });
     if (!response.ok) {
-      return false;
+      return {
+        ok: false,
+        httpStatus: response.status,
+        reason: `HTTP ${response.status}`
+      };
     }
     const json = await response.json();
-    return json.status === "ok";
+    return {
+      ok: json.status === "ok",
+      httpStatus: response.status,
+      responStatus: typeof json.status === "string" ? json.status : undefined,
+      reason: typeof json.reason === "string" ? json.reason : undefined
+    };
   }
 }
 

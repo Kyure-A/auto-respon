@@ -76,13 +76,14 @@ export async function handleRegisterModal(
   }
 
   const session = createStoredSessionFromCookie(cookieValue, deps.config);
-  const verified = await deps.responClient.verifySession(session);
-  if (!verified) {
+  const sessionCheck = await deps.responClient.checkSession(session);
+  if (!sessionCheck.ok) {
     await interaction.reply({
       ephemeral: true,
       content:
         [
           "この SESSION cookie は respon で認証済みとして確認できませんでした。",
+          formatSessionCheck(sessionCheck),
           "確認してください:",
           "1. `https://atmnb.tsukuba.ac.jp/attend/tsukuba` にログイン済みのブラウザから取得した値か",
           "2. Cookie 名が `SESSION` の行か",
@@ -98,6 +99,18 @@ export async function handleRegisterModal(
     ephemeral: true,
     content: "respon SESSION cookie を保存しました。"
   });
+}
+
+function formatSessionCheck(sessionCheck: {
+  httpStatus?: number;
+  responStatus?: string;
+  reason?: string;
+}): string {
+  return [
+    `HTTP status: ${sessionCheck.httpStatus ?? "unknown"}`,
+    `respon status: ${sessionCheck.responStatus ?? "unknown"}`,
+    `reason: ${sessionCheck.reason ?? "unknown"}`
+  ].join("\n");
 }
 
 async function handleChannelSet(

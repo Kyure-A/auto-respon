@@ -116,7 +116,7 @@ describe("handleCommand", () => {
 
 describe("handleRegisterModal", () => {
   it("verifies and stores a pasted SESSION cookie value", async () => {
-    const verifySession = vi.fn().mockResolvedValue(true);
+    const checkSession = vi.fn().mockResolvedValue({ ok: true });
     const saveUserSession = vi.fn();
     const reply = vi.fn();
 
@@ -129,11 +129,11 @@ describe("handleRegisterModal", () => {
       {
         config,
         db: { saveUserSession },
-        responClient: { verifySession }
+        responClient: { checkSession }
       } as unknown as CommandDeps
     );
 
-    expect(verifySession).toHaveBeenCalledWith({
+    expect(checkSession).toHaveBeenCalledWith({
       cookies: [
         {
           name: "SESSION",
