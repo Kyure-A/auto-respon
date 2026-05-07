@@ -99,19 +99,43 @@ export async function handleMessage(message: Message, deps: BotDeps): Promise<vo
   await message.reply(summarizeResults(results));
 }
 
-function summarizeResults(results: SubmitResult[]): string {
-  const success = results.filter((result) => result.status === "success").length;
-  const reauth = results.filter((result) => result.status === "reauth_required").length;
-  const unexpected = results.filter((result) => result.status === "unexpected_page").length;
-  const failed = results.filter((result) => result.status === "failed").length;
+export function summarizeResults(results: SubmitResult[]): string {
+  const success = results.filter((result) => result.status === "success");
+  const reauth = results.filter((result) => result.status === "reauth_required");
+  const unexpected = results.filter((result) => result.status === "unexpected_page");
+  const failed = results.filter((result) => result.status === "failed");
 
   return [
     "respon 提出結果",
-    `成功: ${success}`,
-    `再ログイン必要: ${reauth}`,
-    `想定外の画面: ${unexpected}`,
-    `失敗: ${failed}`
+    formatResultGroup("成功", success),
+    formatResultGroup("再ログイン必要", reauth),
+    formatResultGroup("想定外の画面", unexpected),
+    formatResultGroup("失敗", failed)
   ].join("\n");
+}
+
+function formatResultGroup(label: string, results: SubmitResult[]): string {
+  if (results.length === 0) {
+    return `${label}: 0`;
+  }
+
+  const mentions = results.map((result) => `<@${result.discordUserId}>`);
+  const maxLineLength = 450;
+  const visible: string[] = [];
+  let currentLength = `${label}: ${results.length} `.length;
+
+  for (const mention of mentions) {
+    const nextLength = currentLength + mention.length + (visible.length > 0 ? 2 : 0);
+    if (nextLength > maxLineLength) {
+      break;
+    }
+    visible.push(mention);
+    currentLength = nextLength;
+  }
+
+  const omitted = mentions.length - visible.length;
+  const suffix = omitted > 0 ? ` 他 ${omitted} 名` : "";
+  return `${label}: ${results.length} ${visible.join(", ")}${suffix}`;
 }
 
 function redactError(error: unknown): unknown {

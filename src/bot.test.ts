@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { handleMessage, type BotDeps } from "./bot.js";
+import { handleMessage, summarizeResults, type BotDeps } from "./bot.js";
 import type { AppConfig } from "./config.js";
 import { encryptJson } from "./crypto.js";
 import type { StoredSession } from "./types.js";
@@ -50,6 +50,7 @@ describe("handleMessage", () => {
       attendCode: "123456789"
     });
     expect(reply).toHaveBeenCalledWith(expect.stringContaining("成功: 1"));
+    expect(reply).toHaveBeenCalledWith(expect.stringContaining("<@user-1>"));
   });
 
   it("ignores non-target channels and invalid messages", async () => {
@@ -85,5 +86,26 @@ describe("handleMessage", () => {
     );
 
     expect(submitAttendCode).not.toHaveBeenCalled();
+  });
+});
+
+describe("summarizeResults", () => {
+  it("mentions users in each result group", () => {
+    expect(
+      summarizeResults([
+        { discordUserId: "success-user", status: "success" },
+        { discordUserId: "reauth-user", status: "reauth_required" },
+        { discordUserId: "unexpected-user", status: "unexpected_page" },
+        { discordUserId: "failed-user", status: "failed" }
+      ])
+    ).toBe(
+      [
+        "respon 提出結果",
+        "成功: 1 <@success-user>",
+        "再ログイン必要: 1 <@reauth-user>",
+        "想定外の画面: 1 <@unexpected-user>",
+        "失敗: 1 <@failed-user>"
+      ].join("\n")
+    );
   });
 });
