@@ -59,13 +59,7 @@ export class ResponClient {
 
     try {
       await addCookies(context, session.cookies);
-      const page = await context.newPage();
-      await page.goto(this.config.responAttendUrl, { waitUntil: "domcontentloaded" });
-      return await page.evaluate(async () => {
-        const response = await fetch("/api/authcheck", { credentials: "include" });
-        const json = await response.json();
-        return json.status === "ok";
-      });
+      return await this.authcheck(context);
     } catch {
       return false;
     } finally {
@@ -80,17 +74,11 @@ export class ResponClient {
       const page = await context.newPage();
 
       try {
-        await page.goto(this.config.responAttendUrl, { waitUntil: "domcontentloaded" });
-
-        const authenticated = await page.evaluate(async () => {
-          const response = await fetch("/api/authcheck", { credentials: "include" });
-          const json = await response.json();
-          return json.status === "ok";
-        });
-
-        if (!authenticated) {
+        if (!(await this.authcheck(context))) {
           return { status: "reauth_required", reason: "respon session is not authenticated" };
         }
+
+        await page.goto(this.config.responAttendUrl, { waitUntil: "domcontentloaded" });
 
         const blocked = await detectManualBarrier(page);
         if (blocked) {
@@ -155,6 +143,15 @@ export class ResponClient {
         await context.close();
       }
     });
+  }
+
+  private async authcheck(context: BrowserContext): Promise<boolean> {
+    const response = await context.request.get(`${this.config.responBaseUrl}/api/authcheck`);
+    if (!response.ok()) {
+      return false;
+    }
+    const json = await response.json();
+    return json.status === "ok";
   }
 }
 
