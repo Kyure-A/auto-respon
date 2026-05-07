@@ -42,4 +42,48 @@ describe("handleCommand", () => {
         "このチャンネル <#current-channel> を respon 受付番号の読み取り・結果投稿チャンネルに設定しました。"
     });
   });
+
+  it("shows registration and channel status", async () => {
+    const reply = vi.fn();
+
+    await handleCommand(
+      {
+        commandName: "status",
+        guildId: "guild",
+        user: { id: "user" },
+        reply
+      } as never,
+      {
+        config,
+        db: {
+          getUserSession: vi.fn().mockReturnValue({
+            discordUserId: "user",
+            encryptedSession: "encrypted",
+            displayName: null,
+            verifiedAt: "2026-05-07 09:00:00",
+            createdAt: "2026-05-07 09:00:00",
+            updatedAt: "2026-05-07 09:00:00"
+          }),
+          getGuildSettings: vi.fn().mockReturnValue({
+            guildId: "guild",
+            channelId: "channel",
+            outputChannelId: "channel",
+            responBaseUrl: "https://atmnb.tsukuba.ac.jp",
+            responSystemId: "tsukuba",
+            createdAt: "2026-05-07 09:00:00",
+            updatedAt: "2026-05-07 09:00:00"
+          })
+        },
+        responClient: {}
+      } as unknown as CommandDeps
+    );
+
+    expect(reply).toHaveBeenCalledWith({
+      ephemeral: true,
+      content: [
+        "respon session: 登録済み（最終確認: 2026-05-07 09:00:00）",
+        "読み取り/投稿チャンネル: <#channel>"
+      ].join("\n")
+    });
+  });
 });

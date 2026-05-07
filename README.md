@@ -41,6 +41,7 @@ npm run start
 
 - `/set-channel`: 実行されたチャンネルを、受付番号の読み取り・結果投稿チャンネルに設定します。
 - `/register`: Bot ホスト上で respon ログイン用ブラウザを開き、成功した session cookie を Discord ユーザーに紐付けて保存します。
+- `/status`: 自分の respon session 登録状態とチャンネル設定を確認します。
 
 GUI のない環境では、Bot 管理者が同じホストで次を実行して cookie を登録できます。
 

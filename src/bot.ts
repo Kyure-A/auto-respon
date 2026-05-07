@@ -37,7 +37,7 @@ export function createBot(deps: BotDeps): Client {
   client.on(Events.InteractionCreate, async (interaction) => {
     if (
       !interaction.isChatInputCommand() ||
-      !["register", "set-channel"].includes(interaction.commandName)
+      !["register", "set-channel", "status"].includes(interaction.commandName)
     ) {
       return;
     }

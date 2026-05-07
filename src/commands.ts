@@ -18,7 +18,11 @@ export const setChannelCommand = new SlashCommandBuilder()
   .setDescription("Use this channel for reading attendance codes and posting results")
   .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
 
-export const commands = [registerCommand, setChannelCommand];
+export const statusCommand = new SlashCommandBuilder()
+  .setName("status")
+  .setDescription("Show your respon registration and channel configuration status");
+
+export const commands = [registerCommand, setChannelCommand, statusCommand];
 
 export type CommandDeps = {
   config: AppConfig;
@@ -37,6 +41,11 @@ export async function handleCommand(
 
   if (interaction.commandName === "register") {
     await handleLogin(interaction, deps);
+    return;
+  }
+
+  if (interaction.commandName === "status") {
+    await handleStatus(interaction, deps);
     return;
   }
 
@@ -74,6 +83,28 @@ async function handleChannelSet(
   await interaction.reply({
     ephemeral: true,
     content: `このチャンネル <#${interaction.channelId}> を respon 受付番号の読み取り・結果投稿チャンネルに設定しました。`
+  });
+}
+
+async function handleStatus(
+  interaction: ChatInputCommandInteraction,
+  deps: CommandDeps
+): Promise<void> {
+  const session = deps.db.getUserSession(interaction.user.id);
+  const settings = deps.db.getGuildSettings(interaction.guildId ?? deps.config.discordGuildId);
+  const channelStatus =
+    settings?.channelId && settings.outputChannelId
+      ? `読み取り/投稿チャンネル: <#${settings.channelId}>`
+      : "読み取り/投稿チャンネル: 未設定";
+
+  await interaction.reply({
+    ephemeral: true,
+    content: [
+      session
+        ? `respon session: 登録済み（最終確認: ${session.verifiedAt}）`
+        : "respon session: 未登録",
+      channelStatus
+    ].join("\n")
   });
 }
 
